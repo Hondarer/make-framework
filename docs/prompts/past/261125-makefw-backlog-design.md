@@ -8,7 +8,7 @@
 再開手順: このファイルを開いたエージェントは、作業の前に agree-before-implement スキルを読み込んでください。上流文書の全体管理文書が存在する場合は、その再開手順に従って進行位置を確認し、決定事項を簡易 ADR で、判断の経緯を検討用 Markdown の Q&A で確認します。存在しない場合は、この文書を単体の最終仕様として扱います。最終更新エージェントのセッション情報や稼働 OS・最終更新日時が参照可能であれば再開時のコンテキストや環境差分の把握に利用し、別エージェントや別環境・別 OS からの引き継ぎ、担当変更によりセッションが見つからない場合も異常とせず、文書の記載から継続してください。
 -->
 
-# makefw の残課題の対策 最終仕様
+# 261125 makefw 残課題 最終仕様
 
 ファイル名: `261125-makefw-backlog-design.md`
 
@@ -23,7 +23,7 @@
 | BL-030 | `test_path_spaces.py` が統合ワークスペースの外で `FileNotFoundError` になる | 必要なファイルがなければ理由を付けて飛ばす |
 | BL-002 | mock のヘッダーの変更後の MSVC の差分ビルドで、古いオブジェクトが残る | Windows の再現結果で原因を特定し、makefw に欠陥があれば修正と再現テストまで行う |
 
-対策元は、`framework/makefw/docs/prompts/current/261120-makefw-inject-source-switch-backlog.md` の BL-001 と、`app/general/docs/prompts/current/261123-remaining-backlog-items-backlog.md` の BL-002、BL-029、BL-030 です。
+対策元は、`framework/makefw/docs/prompts/current/261120-makefw-inject-source-switch-backlog.md` の BL-001 と、`app/general/docs/prompts/past/261123-remaining-backlog-items-backlog.md` の BL-002、BL-029、BL-030 です。
 
 ## 変更対象
 

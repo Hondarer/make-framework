@@ -8,7 +8,7 @@
 再開手順: このファイルを開いたエージェントは、作業の前に agree-before-implement スキルを読み込んでください。上流文書の全体管理文書が存在する場合は、その再開手順に従って進行位置を確認します。存在しない場合は、この文書を単体の決定事項の記録として扱います。この文書は正式な ADR ではありません。正式な ADR への転記はユーザーが必要時に行うため、エージェントは依頼なしに転記や正式な ADR の作成・更新を行わないでください。最終更新エージェントのセッション情報や稼働 OS・最終更新日時が参照可能であれば再開時のコンテキストや環境差分の把握に利用し、別エージェントや別環境・別 OS からの引き継ぎ、担当変更によりセッションが見つからない場合も異常とせず、文書の記載から継続してください。
 -->
 
-# makefw の残課題の対策 簡易 ADR
+# 261125 makefw 残課題 簡易 ADR
 
 ファイル名: `261125-makefw-backlog-lightadr.md`
 
@@ -35,7 +35,7 @@
 
 ### 背景と課題
 
-`framework/makefw` に関係する対策元の残課題 4 件 (BL-001、BL-029、BL-030、BL-002) のうち、この案件で対策するものを決める必要がありました。対策元は、`261120-makefw-inject-source-switch-backlog.md` (BL-001) と、`app/general/docs/prompts/current/261123-remaining-backlog-items-backlog.md` (BL-002、BL-029、BL-030) の 2 つです。
+`framework/makefw` に関係する対策元の残課題 4 件 (BL-001、BL-029、BL-030、BL-002) のうち、この案件で対策するものを決める必要がありました。対策元は、`261120-makefw-inject-source-switch-backlog.md` (BL-001) と、`app/general/docs/prompts/past/261123-remaining-backlog-items-backlog.md` (BL-002、BL-029、BL-030) の 2 つです。
 
 ### 得られた事実
 
