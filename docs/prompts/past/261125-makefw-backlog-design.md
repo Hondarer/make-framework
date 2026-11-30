@@ -23,7 +23,7 @@
 | BL-030 | `test_path_spaces.py` が統合ワークスペースの外で `FileNotFoundError` になる | 必要なファイルがなければ理由を付けて飛ばす |
 | BL-002 | mock のヘッダーの変更後の MSVC の差分ビルドで、古いオブジェクトが残る | Windows の再現結果で原因を特定し、makefw に欠陥があれば修正と再現テストまで行う |
 
-対策元は、`framework/makefw/docs/prompts/current/261120-makefw-inject-source-switch-backlog.md` の BL-001 と、`app/general/docs/prompts/past/261123-remaining-backlog-items-backlog.md` の BL-002、BL-029、BL-030 です。
+対策元は、`framework/makefw/docs/prompts/past/261120-makefw-inject-source-switch-backlog.md` の BL-001 と、`app/general/docs/prompts/past/261123-remaining-backlog-items-backlog.md` の BL-002、BL-029、BL-030 です。
 
 ## 変更対象
 
