@@ -27,9 +27,15 @@
 #   - フォルダー外からコピーして引き込むソース ファイル
 #   - inject ファイル または フィルター ファイルがある
 #   - Windows では、inject ファイル および フィルター ファイルがない引き込みファイルも CP_SRCS として扱う
-# - _MAKEFW_FORCED_COPY_TARGETS (Linux のみ)
-#   - CP_SRCS のうち、カレント ディレクトリに以前の引き込み (リンク) が残っているファイル名
-#   - 配置の規則 (コピー) を必ず実行させて、リンクをコピーへ置き換える
+# - _MAKEFW_FORCED_COPY_TARGETS
+#   - CP_SRCS のうち、配置の記録 (obj/.placement/<名前>.record) が現在の状態と一致しないファイル名
+#   - 記録がない、コピー元やフィルター ファイルの更新日時かサイズが記録と異なる、
+#     inject ファイルやフィルター ファイルの有無が記録と異なる、コピーの更新日時かサイズが記録と異なる、
+#     コピーの名前に以前の引き込み (リンク) が残っている、のいずれかに該当する
+#   - 配置の規則 (コピー) を必ず実行させて、コピーを作り直す
+# - _MAKEFW_EDITED_COPY_TARGETS
+#   - _MAKEFW_FORCED_COPY_TARGETS のうち、入力は記録と一致し、コピーだけが記録と異なるファイル名
+#   - コピーが手で編集されたものとして、配置の規則 (コピー) が警告を表示する
 # - _MAKEFW_FORCED_LINK_TARGETS (Linux のみ)
 #   - EXTERNAL_SRCS のうち LINK_SRCS に入ったソースのファイル名
 #   - 配置の規則 (リンク) を必ず実行させて、以前の引き込み (コピー) をリンクへ置き換える
@@ -107,19 +113,12 @@ ifdef PLATFORM_LINUX
     endif
 endif
 
-# 以前の引き込みの残骸を、配置の規則で必ず置き換えさせる (Linux)
+# 以前の引き込み (コピー) の残骸を、配置の規則 (リンク) で必ず置き換えさせる (Linux)
 # 解析時はファイルを変更せず、置き換えはレシピの中だけで行う (make -n でファイルを変えない)。
-# Make the placement rules replace leftovers of an earlier placement (Linux).
+# Make the link rule replace leftovers of an earlier placement (copy) (Linux).
 # Parsing never modifies files; replacement happens only in recipes (so make -n is side-effect free).
-_MAKEFW_FORCED_COPY_TARGETS :=
 _MAKEFW_FORCED_LINK_TARGETS :=
 ifdef PLATFORM_LINUX
-    ifneq ($(strip $(CP_SRCS)),)
-        ifeq ($(origin _SOURCE_LINK_NAMES),undefined)
-            _SOURCE_LINK_NAMES := $(call _makefw_source_link_names,$(_makefw_source_link_scan))
-        endif
-        _MAKEFW_FORCED_COPY_TARGETS := $(patsubst ./%,%,$(filter $(addprefix ./,$(notdir $(CP_SRCS))),$(_SOURCE_LINK_NAMES)))
-    endif
     _MAKEFW_FORCED_LINK_TARGETS := $(notdir $(filter $(EXTERNAL_SRCS),$(LINK_SRCS)))
 endif
 
@@ -127,6 +126,30 @@ endif
 ifdef PLATFORM_WINDOWS
     CP_SRCS += $(LINK_SRCS)
     LINK_SRCS :=
+endif
+
+# コピーで引き込むソースのうち、作り直しが必要なものを検出する (Linux / Windows)
+# 配置の規則 (_place_srcs.mk の generate_cp_src_rule) は、コピーを生成するたびに、入力とコピーの
+# 更新日時とサイズ、inject ファイルとフィルター ファイルの有無を記録する。ここでは記録を現在の
+# 状態と照合し、一致しないコピーだけ、配置の規則を必ず実行させる。以前の引き込み (リンク) の
+# 残骸も、同じ照合で検出する。照合は 1 回のシェルの起動でまとめて行い、読み取りだけを行う
+# (make -n でファイルを変えない)。
+# 記録は obj の直下の .placement に置く。コピーは Windows のビルド構成 (obj/<CRT>) の間で
+# 共有されるため、構成ごとの OBJDIR には置かない。obj は clean が丸ごと削除する。
+# Detect copied sources that need regeneration (Linux / Windows).
+# The copy rule records the date and size of its inputs and of the copy. The records are compared
+# with the current state here, in a single shell invocation and read-only (make -n is side-effect free).
+# Records live in obj/.placement, shared by all Windows build configurations, and are removed by clean.
+_MAKEFW_PLACEMENT_RECORD_DIR := obj/.placement
+_MAKEFW_FORCED_COPY_TARGETS :=
+_MAKEFW_EDITED_COPY_TARGETS :=
+ifneq ($(strip $(CP_SRCS)),)
+    _MAKEFW_PLACEMENT_SCAN := $(shell "$(SHELL)" "$(MAKEFW_HOME)/bin_internal/placement_scan.sh" "$(_MAKEFW_PLACEMENT_RECORD_DIR)")
+    ifeq ($(filter __MAKEFW_PLACEMENT_SCAN_OK__,$(_MAKEFW_PLACEMENT_SCAN)),)
+        $(error Failed to inspect placement records)
+    endif
+    _MAKEFW_EDITED_COPY_TARGETS := $(sort $(foreach src,$(CP_SRCS),$(if $(filter edited|$(notdir $(src))|$(src),$(_MAKEFW_PLACEMENT_SCAN)),$(notdir $(src)))))
+    _MAKEFW_FORCED_COPY_TARGETS := $(sort $(foreach src,$(CP_SRCS),$(if $(filter fresh|$(notdir $(src))|$(src),$(_MAKEFW_PLACEMENT_SCAN)),,$(notdir $(src)))))
 endif
 
 # gcovr のフィルターを作成
