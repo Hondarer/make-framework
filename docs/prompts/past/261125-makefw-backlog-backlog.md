@@ -1,8 +1,8 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-12-01 19:50:03 JST
-最終更新エージェント: claude code (Fable 5.2。主セッション session_01KJc53SJRB158pcoMsVAZVz から起動したサブエージェント)
+最終更新日時: 2026-12-02 05:27:35 JST
+最終更新エージェント: claude code (Opus 5.5。主セッション session_01KJc53TZjC4n3HNnmdD9bpw から起動したサブエージェント)
 稼働 OS: Linux (WSL)
 上流文書: `261125-makefw-backlog-overview.md` (全体管理文書)、`261125-makefw-backlog-design.md` (最終仕様)、`261125-makefw-backlog-discussion.md` (検討用 Markdown)、`261125-makefw-backlog-lightadr.md` (簡易 ADR)。いずれも削除されている場合があります。
 下流文書: この残課題一覧を対策する継続作業が開始された場合は、その全体管理文書・検討用 Markdown・最終仕様・残課題一覧のパスを追記します。BL-002 の継続作業: 継続案件 `261130-consumable-backlog-items-phase2` (`../../../../../app/general/docs/prompts/current/261130-consumable-backlog-items-phase2-overview.md`、`../../../../../app/general/docs/prompts/current/261130-consumable-backlog-items-phase2-discussion.md`、`../../../../../app/general/docs/prompts/current/261130-consumable-backlog-items-phase2-design.md`、`../../../../../app/general/docs/prompts/current/261130-consumable-backlog-items-phase2-backlog.md`) と、その移管先の案件 `261201-makefw-test-src-copy-regeneration` (`../current/261201-makefw-test-src-copy-regeneration-overview.md`、`../current/261201-makefw-test-src-copy-regeneration-design.md`、`../current/261201-makefw-test-src-copy-regeneration-backlog.md`)。未作成の場合や、削除されている場合があります。BL-001 の継続作業: 継続案件 `261130-consumable-backlog-items-phase2` (`../../../../../app/general/docs/prompts/current/261130-consumable-backlog-items-phase2-overview.md`、`../../../../../app/general/docs/prompts/current/261130-consumable-backlog-items-phase2-discussion.md`)。
@@ -25,7 +25,7 @@
 
 | 課題 ID | 題名 | 区分 | 優先度 / 影響度 | 状態 |
 | --- | --- | --- | --- | --- |
-| BL-001 | makefw のスクリプトのテストが errors="replace" でデコード エラーを隠している | 検討時見送り | 低 | 検討中 (継続案件 `261130-consumable-backlog-items-phase2`) |
+| BL-001 | makefw のスクリプトのテストが errors="replace" でデコード エラーを隠している | 検討時見送り | 低 | 対応中 (継続案件 `261130-consumable-backlog-items-phase2`) |
 | BL-002 | Windows で inject ファイルやフィルター ファイルを削除しても、古いコピーが使われ続ける可能性がある | 作業中摘出 | 低 | 次フェーズへ転記 (継続案件 `261130-consumable-backlog-items-phase2` の BL-003。makefw の案件 `261201-makefw-test-src-copy-regeneration` で対応中。最終仕様を作成済みで、承認待ち) |
 | BL-003 | mock のヘッダーを変えた後の MSVC の差分ビルドで、古いオブジェクトが残った事象が再現しない (再発時の調査) | 過去 backlog からの転記 | 低 | 未着手 |
 
@@ -50,6 +50,7 @@
 - **今回の見送り理由**: BL-029 の範囲 (`encoding` の指定漏れ) の外です。子プロセスの出力のデコード方式の変更を伴い、Windows での検証が要るため、ユーザーの回答 (検討用 Markdown `261125-makefw-backlog-discussion.md` の Q-005、選択肢 A) により、別の残課題として残しました。
 - **継続作業での経緯と対処**:
     - 2026-12-01: 継続案件 `261130-consumable-backlog-items-phase2` (全体管理文書 `../../../../../app/general/docs/prompts/current/261130-consumable-backlog-items-phase2-overview.md`) が、この課題を対象の 1 つとして検討を始めました。ユーザーの許可を受け、この課題の状態を「未着手」から「検討中」へ更新しました。
+    - 2026-12-02: 継続案件 `261130-consumable-backlog-items-phase2` の最終仕様がユーザーに承認されました (2026-12-02、対話)。この課題の状態を「検討中」から「対応中」へ更新しました。対策は同案件の最終仕様の作業の単位 U11 から U16 で行います。
 
 ### 影響範囲とリスク
 
