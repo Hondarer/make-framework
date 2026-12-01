@@ -1,8 +1,8 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-02 04:53:58 JST
-最終更新エージェント: claude code (Opus 5.5。主セッション session_01KJc53TZjC4n3HNnmdD9bpw から起動したサブエージェント)
+最終更新日時: 2026-12-02 06:30:00 JST
+最終更新エージェント: claude code (Opus 5.5。主セッション session_01KJc53RXB6vnzTceeSeQ6NU から起動したサブエージェント)
 稼働 OS: Linux (WSL)
 上流文書: なし (2026-12-01 の対話でのユーザーの決定から開始した案件です)。過去の残課題 `../past/261125-makefw-backlog-backlog.md` の BL-002 を、2026-12-01 からこの案件で対策します。
 下流文書: `261201-makefw-test-src-copy-regeneration-discussion.md` (検討用 Markdown)、`261201-makefw-test-src-copy-regeneration-lightadr.md` (簡易 ADR)、`261201-makefw-test-src-copy-regeneration-design.md` (最終仕様)、`261201-makefw-test-src-copy-regeneration-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -50,15 +50,15 @@
     - ✅ 3.2a. 対象範囲の追加 (残課題一覧の BL-001 と BL-002。2026-12-01 の対話でのユーザーの指示) に伴う、原因の確定、一時ディレクトリでの試作、簡易 ADR (LADR-009 の追加、LADR-001 の変更) と最終仕様の改訂、残課題一覧の状態の更新
     - ✅ 3.3. 対話セッションにおける最終仕様の承認の受付 (第 2 ゲート: 作業着手の合意)。2026-12-02 の対話で、ユーザーが承認
 - 🔄 4. 承認された最終仕様に従った作業の実施 (単位の番号は最終仕様の作業単位)
-    - ⏸️ 4.1. U1: 記録の照合スクリプトの追加 (`bin_internal/placement_scan.sh`)
-    - ⏸️ 4.2. U2: 解析時の検出処理の置き換え (`makefiles/_collect_srcs.mk`)
-    - ⏸️ 4.3. U3: 配置の規則の共通の断片への集約と、複製の規則の変更、リンクへ戻るときのオブジェクトの作り直し、inject の結合の改行の判定の修正 (`makefiles/_place_srcs.mk` の追加、`makefiles/makesrc_c_cpp.mk` と `makefiles/makelibsrc_c_cpp.mk` の置き換え)
-    - ⏸️ 4.4. U4: 局所テストの拡張 (`bin_test/source_classification_selftest.py`。リンクへ戻った後の再コンパイルと、結合の結果の改行の確認を含む)
-    - ⏸️ 4.5. U5: 正本ドキュメントへの永続的知見の反映 (`docs/makeparts.md`)
-    - ⏸️ 4.6. U6: Linux での局所テストと機械的検証 (`source_classification_selftest.py`、`test_path_spaces.py`、`text_style_jp.py`)
-    - ⏸️ 4.7. U7: Windows 側のセッションでの局所テスト
-    - ⏸️ 4.8. U8: Linux での inject を使う app のテスト ディレクトリ 1 つ (app/cplat の `shutdownTest`) のビルドとテスト (別の作業の make の完了後)
-    - ⏸️ 4.9. testfw 側の案件 (`261201-testfw-test-src-copy-rule`) の U6 と U7 の着手条件の通知と、同じ時期の反映 (主エージェント)
+    - ✅ 4.1. U1: 記録の照合スクリプトの追加 (`bin_internal/placement_scan.sh`)
+    - ✅ 4.2. U2: 解析時の検出処理の置き換え (`makefiles/_collect_srcs.mk`)
+    - ✅ 4.3. U3: 配置の規則の共通の断片への集約と、複製の規則の変更、リンクへ戻るときのオブジェクトの作り直し、inject の結合の改行の判定の修正 (`makefiles/_place_srcs.mk` の追加、`makefiles/makesrc_c_cpp.mk` と `makefiles/makelibsrc_c_cpp.mk` の置き換え)
+    - ✅ 4.4. U4: 局所テストの拡張 (`bin_test/source_classification_selftest.py`。リンクへ戻った後の再コンパイルと、結合の結果の改行の確認を含む)
+    - ✅ 4.5. U5: 正本ドキュメントへの永続的知見の反映 (`docs/makeparts.md`)
+    - ✅ 4.6. U6: Linux での局所テストと機械的検証 (`source_classification_selftest.py`、`test_path_spaces.py`、`text_style_jp.py`)
+    - 🔄 4.7. U7: Windows 側のセッションでの局所テスト ← **CURRENT**
+    - ✅ 4.8. U8: Linux での inject を使う app のテスト ディレクトリ 1 つ (app/cplat の `shutdownTest`) のビルドとテスト (別の作業の make の完了後)
+    - ✅ 4.9. testfw 側の案件 (`261201-testfw-test-src-copy-rule`) の U6 と U7 の着手条件の通知と、同じ時期の反映 (主エージェント)
     - ⏸️ 4.10. 対策元 `../past/261125-makefw-backlog-backlog.md` の BL-002 の状態と対処結果の更新
     - ⏸️ 4.11. 受入条件への適合確認 (全作業の完了確認)
     - ⏸️ 4.12. 簡易 ADR の最終確認
@@ -168,4 +168,19 @@
 
 ## 反映と検証の記録
 
-未着手。作業後の対応箇所、検証結果、未完了項目を記録します。
+U6 (2026-12-02 05:35、Linux (WSL)):
+
+- `source_classification_selftest.py`: 最終仕様の 7 行がこの順にすべて PASS。
+- `test_path_spaces.py`: 8 件を実行し `OK (skipped=1)`。省略は MSVC の 1 件 (`os.name == "nt"` に限る試験) だけです。最終仕様の「Linux では 2 件が省略されます」は、省略の条件 (Windows 限定の試験が 1 件) から 1 件が正しく、記載の誤りです。
+- `docs/makeparts.md`: `text_style_jp.py --dry-run` の出力が空 (`--in-place` も変更なし)。
+- U1 から U5 の検証コマンドを再実行し、すべて期待どおり (`_collect_srcs.mk` は追加 35 行・削除 12 行、2 つのテンプレートはそれぞれ追加 3 行・削除 67 行)。
+- 変更したファイルは最終仕様の 7 つと案件の文書だけ。
+
+testfw 側の案件の U6 と U7 は、U6 の成功を受けて同じ時期に実施しました。
+
+U8 (2026-12-02 06:20〜06:22、Linux (WSL)、`app/cplat/test/src/libcplatTest/runtime/shutdownTest`):
+
+- 手順 2: 最初のビルドで `shutdown.c` が作り直され、テスト 11 件がすべて PASSED。
+- 手順 3: 記録の 6 行を確認 (`makefw-placement 1`、`inject present`、`filter absent`)。変化のないビルドで `cp ` の行と WARNING がなく、`_test_build` は「行うべき事はありません」。
+- 手順 4: 手編集の後のビルドで `WARNING: shutdown.c was edited after it was generated` が表示され、複製が作り直されて `shutdown.o` が再コンパイルされ、再リンクされた。手で加えた行は 0 件。テストの実行は、testfw の既存の判定 (依存が変わらず前回が成功) により省略された (`INFO: Skipping test (dependencies are unchanged and clean)`)。複製の内容が前回と同じため、この省略は正しい動作です。
+- 手順 5、手順 6: 内容がある `.warn` ファイルはなく、作業ツリーの `shutdownTest` 配下に差分はない。
