@@ -1,11 +1,11 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-11-26 01:40:00 JST
-最終更新エージェント: claude code (主セッション session_01KJc53UFydnbt2gLXTJC1ZC)
+最終更新日時: 2026-12-01 19:50:03 JST
+最終更新エージェント: claude code (Fable 5.2。主セッション session_01KJc53SJRB158pcoMsVAZVz から起動したサブエージェント)
 稼働 OS: Linux (WSL)
 上流文書: `261125-makefw-backlog-overview.md` (全体管理文書)、`261125-makefw-backlog-design.md` (最終仕様)、`261125-makefw-backlog-discussion.md` (検討用 Markdown)、`261125-makefw-backlog-lightadr.md` (簡易 ADR)。いずれも削除されている場合があります。
-下流文書: この残課題一覧を対策する継続作業が開始された場合は、その全体管理文書・検討用 Markdown・最終仕様・残課題一覧のパスを追記します。未作成の場合や、削除されている場合があります。
+下流文書: この残課題一覧を対策する継続作業が開始された場合は、その全体管理文書・検討用 Markdown・最終仕様・残課題一覧のパスを追記します。BL-002 の継続作業: 継続案件 `261130-consumable-backlog-items-phase2` (`../../../../../app/general/docs/prompts/current/261130-consumable-backlog-items-phase2-overview.md`、`../../../../../app/general/docs/prompts/current/261130-consumable-backlog-items-phase2-discussion.md`、`../../../../../app/general/docs/prompts/current/261130-consumable-backlog-items-phase2-design.md`、`../../../../../app/general/docs/prompts/current/261130-consumable-backlog-items-phase2-backlog.md`) と、その移管先の案件 `261201-makefw-test-src-copy-regeneration` (`../current/261201-makefw-test-src-copy-regeneration-overview.md`、`../current/261201-makefw-test-src-copy-regeneration-design.md`、`../current/261201-makefw-test-src-copy-regeneration-backlog.md`)。未作成の場合や、削除されている場合があります。BL-001 の継続作業: 継続案件 `261130-consumable-backlog-items-phase2` (`../../../../../app/general/docs/prompts/current/261130-consumable-backlog-items-phase2-overview.md`、`../../../../../app/general/docs/prompts/current/261130-consumable-backlog-items-phase2-discussion.md`)。
 再開手順: このファイルを開いたエージェントは、作業の前に agree-before-implement スキルを読み込んでください。「整理状態」が「随時追記中」であれば、案件の作業中です。気付いた事項を追記し、第 3 ゲートの前に文書を再構築して整理します。上流文書が存在する場合は、各課題の背景と見送りの判断を上流文書で確認します。存在しない場合は、この文書を単体の残課題一覧として扱います。このファイルの残課題を参照して新たな成果物の作成または更新を始めるときは、元案件の再開とは別の作業として扱います。その開始には agree-before-implement を原則として使い、新しい全体管理文書と検討用 Markdown から開始してください。継続作業によってこのファイルの残課題を対策する場合は、このファイルや各項目の記載を削除することなく、継続作業の開始時 (全体管理文書と検討用 Markdown の作成時) から検討・設計・実装・整理の各段階において、このファイルのメタ情報、各項目の状態、および経緯と対処を随時更新することを原則とします。また、フェーズ分けした対策で対処できていない項目がある場合は、当該継続作業の backlog にも必ず転記し、最新作業の backlog を見れば残件が把握できるようにしてください。最終更新エージェントのセッション情報や稼働 OS・最終更新日時が参照可能であれば再開時のコンテキストや環境差分の把握に利用し、別エージェントや別環境・別 OS からの引き継ぎ、担当変更によりセッションが見つからない場合も異常とせず、文書の記載から継続してください。
 -->
 
@@ -25,8 +25,8 @@
 
 | 課題 ID | 題名 | 区分 | 優先度 / 影響度 | 状態 |
 | --- | --- | --- | --- | --- |
-| BL-001 | makefw のスクリプトのテストが errors="replace" でデコード エラーを隠している | 検討時見送り | 低 | 未着手 |
-| BL-002 | Windows で inject ファイルやフィルター ファイルを削除しても、古いコピーが使われ続ける可能性がある | 作業中摘出 | 低 | 未着手 |
+| BL-001 | makefw のスクリプトのテストが errors="replace" でデコード エラーを隠している | 検討時見送り | 低 | 検討中 (継続案件 `261130-consumable-backlog-items-phase2`) |
+| BL-002 | Windows で inject ファイルやフィルター ファイルを削除しても、古いコピーが使われ続ける可能性がある | 作業中摘出 | 低 | 次フェーズへ転記 (継続案件 `261130-consumable-backlog-items-phase2` の BL-003。makefw の案件 `261201-makefw-test-src-copy-regeneration` で対応中。最終仕様を作成済みで、承認待ち) |
 | BL-003 | mock のヘッダーを変えた後の MSVC の差分ビルドで、古いオブジェクトが残った事象が再現しない (再発時の調査) | 過去 backlog からの転記 | 低 | 未着手 |
 
 ## BL-001 makefw のスクリプトのテストが errors="replace" でデコード エラーを隠している
@@ -48,7 +48,8 @@
 
 - **摘出契機**: 前提検討時に見送り。継続作業 `261125-makefw-backlog` で BL-029 (`encoding` の指定漏れ) を調べた際に、構文木の走査で見つけました。
 - **今回の見送り理由**: BL-029 の範囲 (`encoding` の指定漏れ) の外です。子プロセスの出力のデコード方式の変更を伴い、Windows での検証が要るため、ユーザーの回答 (検討用 Markdown `261125-makefw-backlog-discussion.md` の Q-005、選択肢 A) により、別の残課題として残しました。
-- **継続作業での経緯と対処**: なし。
+- **継続作業での経緯と対処**:
+    - 2026-12-01: 継続案件 `261130-consumable-backlog-items-phase2` (全体管理文書 `../../../../../app/general/docs/prompts/current/261130-consumable-backlog-items-phase2-overview.md`) が、この課題を対象の 1 つとして検討を始めました。ユーザーの許可を受け、この課題の状態を「未着手」から「検討中」へ更新しました。
 
 ### 影響範囲とリスク
 
@@ -73,7 +74,11 @@
 
 - **摘出契機**: 継続作業 `261125-makefw-backlog` で、Linux の逆向きの切り替わり (検討用 Markdown の Q-009) の扱いを決めた後、Windows の規則を読解して気付きました。
 - **今回の見送り理由**: この案件で合意した範囲は、Linux の切り替わり (BL-001) です。Windows では未検証で、作り直しの判定には、コピー時の構成 (inject とフィルターの有無) の記録が要るため、別途の設計が必要です。
-- **継続作業での経緯と対処**: なし。
+- **継続作業での経緯と対処**:
+    - 2026-11-30: 継続案件 `261130-consumable-backlog-items-phase2` (全体管理文書 `../../../../../app/general/docs/prompts/current/261130-consumable-backlog-items-phase2-overview.md`) が、この課題を対象の 1 つとして検討を始めました。同案件の Q-007 の回答 (選択肢 A) で、Windows で再現を確かめ、再現した場合はコピー時の構成を記録する方式で直すと決めました。
+    - 2026-12-01: makefw の案件 `261201-makefw-test-src-copy-regeneration` (全体管理文書 `../current/261201-makefw-test-src-copy-regeneration-overview.md`) が、同じ `generate_cp_src_rule` と `_MAKEFW_FORCED_COPY_TARGETS` を作り直すことが分かりました。ユーザーの回答 (継続案件の Q-013、選択肢 A、2026-12-01 19:01:33) により、この課題の対策を makefw の案件へ移管し、継続案件での対策 (再現の確認と構成の記録) を取りやめました。再現の確認は行っていません。継続案件の残課題一覧 (`../../../../../app/general/docs/prompts/current/261130-consumable-backlog-items-phase2-backlog.md`) には BL-003 として転記しています。対策の内容と結果は、移管先の案件が記録します。
+    - 2026-12-01 19:30: 移管先の案件 `261201-makefw-test-src-copy-regeneration` が、「inject ファイルやフィルター ファイルを追加・削除した次のビルドで、複製がその時点の構成で作り直されること (Linux と Windows)」を受入条件に加え、Windows での確認を局所テストに加えることを決めました (同案件の簡易 ADR の LADR-006)。対策の方式 (日付とサイズの不一致の判定で、この事象を検出できる形にすること) は、同案件の検討用 Markdown の Q-007 から Q-009 で確認中です。最終仕様は未作成です。
+    - 2026-12-01 19:50: 移管先の案件が、ユーザーの回答 (同案件の検討用 Markdown の Q-007 から Q-009。いずれも選択肢 A) を受けて対策の方式を決め、最終仕様 `../current/261201-makefw-test-src-copy-regeneration-design.md` を作成しました。対策の方式は次のとおりです。複製を生成するたびに、入力 (コピー元とフィルター ファイル) と複製の更新日時とサイズ、inject ファイルとフィルター ファイルの有無を、`obj/.placement/<複製のファイル名>.record` (Windows のビルド構成の間で共有され、`make clean` で消える場所) に記録します。make の解析時に、1 回のシェルの起動で記録と現在の状態を照合し (読み取りだけ。`make -n` でファイルを変えません)、一致しない複製だけ規則を必ず実行させます。inject ファイルやフィルター ファイルの削除は、有無の不一致として検出します。作り直した複製は更新日時を生成した時刻にし (`cp -p` を使いません)、古い複製から作ったオブジェクトを再コンパイルさせます。Linux の一時ディレクトリでの試作では、フィルター ファイルだけの削除と inject ファイルの削除と追加の後に、複製がその時点の構成で置き換わることを確認しました。Windows での確認は、最終仕様の作業単位 U7 (Windows 側のセッションでの局所テスト) で行います。最終仕様は、ユーザーの承認待ち (第 2 ゲート) です。実装は未着手です。
 
 ### 影響範囲とリスク
 
