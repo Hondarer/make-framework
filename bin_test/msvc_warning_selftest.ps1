@@ -1,4 +1,4 @@
-#!/usr/bin/env pwsh
+﻿#!/usr/bin/env pwsh
 # 診断の帰属、既存行清掃、実際の /MP と部分再コンパイルを確認する。
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/../bin_internal/_msvc_utils.ps1"
