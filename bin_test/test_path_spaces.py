@@ -61,7 +61,7 @@ class PathSpacesTest(unittest.TestCase):
         result = subprocess.run(
             ["make", "--no-print-directory", "-C", str(self.root / directory), *args],
             env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            encoding="utf-8", errors="replace", timeout=120,
+            encoding="utf-8", timeout=120,
         )
         self.assertEqual(result.returncode, 0, result.stdout)
         return result.stdout
@@ -125,7 +125,7 @@ LIB_TYPE := static
         self.make(leaf, "build", "IDENT=1")
         self.assertGreater(obj.stat().st_mtime_ns, initial)
         for warning in (self.root / "framework/fixture").rglob("*.warn"):
-            self.assertEqual(warning.stat().st_size, 0, warning.read_text(encoding="utf-8", errors="replace"))
+            self.assertEqual(warning.stat().st_size, 0, warning.read_text(encoding="utf-8"))
         self.make(leaf, "clean")
         self.assertFalse(obj.exists())
         self.assertTrue(header.is_file())
@@ -147,7 +147,7 @@ LIB_TYPE := static
              "-ObjDir", str(output), "-Sources", '"' + source.as_posix() + '"',
              "-WorkspaceDir", str(self.root)],
             cwd=source.parent, env=self.env, stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT, encoding="utf-8", errors="replace", timeout=120,
+            stderr=subprocess.STDOUT, encoding="utf-8", timeout=120,
         )
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertTrue((output / "example.obj").is_file(), result.stdout)
@@ -158,7 +158,7 @@ LIB_TYPE := static
         self.assertIn(header.as_posix().replace(" ", "\\ ").lower(), dep.lower())
         self.assertEqual(list(output.glob("*.rsp")), [])
         for warning in self.root.rglob("*.warn"):
-            self.assertEqual(warning.stat().st_size, 0, warning.read_text(encoding="utf-8", errors="replace"))
+            self.assertEqual(warning.stat().st_size, 0, warning.read_text(encoding="utf-8"))
 
     @unittest.skipIf(os.name == "nt", "[Linux] ELF version scripts are only used on Linux")
     def test_shared_library_version_script_with_spaces(self):
@@ -176,7 +176,7 @@ OUTPUT_DIR := $(WORKSPACE_DIR)/framework/fixture/prod/lib
         symbols = subprocess.check_output(["readelf", "--dyn-syms", "--wide", str(libraries[0])], encoding="utf-8")
         self.assertIn("example@@EXAMPLE_1", symbols)
         for warning in self.root.rglob("*.warn"):
-            self.assertEqual(warning.stat().st_size, 0, warning.read_text(encoding="utf-8", errors="replace"))
+            self.assertEqual(warning.stat().st_size, 0, warning.read_text(encoding="utf-8"))
 
     def test_app_dependencies_and_source_paths(self):
         leaf = "app/sample/test/src/example"
@@ -225,7 +225,7 @@ inspect:
         result = subprocess.run(
             ["make", "--no-print-directory", "-C", str(self.root / leaf), "inspect"],
             env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            encoding="utf-8", errors="replace", timeout=120,
+            encoding="utf-8", timeout=120,
         )
         short = ""
         if os.name == "nt":
@@ -270,7 +270,7 @@ inspect:
                 result = subprocess.run(
                     [BASH, str(self.root / relative), mode], cwd=self.root, env=self.env,
                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                    encoding="utf-8", errors="replace", timeout=120,
+                    encoding="utf-8", timeout=120,
                 )
                 self.assertEqual(result.returncode, 0, result.stdout)
         properties = (self.root / ".vscode/c_cpp_properties.json").read_text(encoding="utf-8")

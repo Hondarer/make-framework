@@ -39,7 +39,7 @@ def parse_dep_file(dep_file_path):
     Paths are as they appear in the file (may be relative or absolute, forward slashes).
     """
     try:
-        with open(dep_file_path, encoding="utf-8", errors="replace") as f:
+        with open(dep_file_path, encoding="utf-8") as f:
             content = f.read()
     except FileNotFoundError:
         return None, []

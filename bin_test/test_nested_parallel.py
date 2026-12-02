@@ -74,7 +74,7 @@ sys.exit(7 if fail == "1" else 0)
                 [BASH, str(RUNNER), *(["--progress"] if progress else []), "2", "_test_run", "one", "two"],
                 cwd=root, env=env,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                encoding="utf-8", errors="replace", timeout=240,
+                encoding="utf-8", timeout=240,
             )
             intervals = [json.loads(path.read_text(encoding="utf-8")) for path in root.glob("*.json")]
             return result, intervals

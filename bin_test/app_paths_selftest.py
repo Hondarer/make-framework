@@ -26,7 +26,7 @@ def write(path, text):
 
 def run(args, cwd, env, success=True):
     result = subprocess.run(args, cwd=cwd, env=env, capture_output=True,
-                            text=True, encoding="utf-8", errors="replace")
+                            text=True, encoding="utf-8")
     if (result.returncode == 0) != success:
         raise AssertionError(f"{args}\n{result.stdout}\n{result.stderr}")
     return result.stdout

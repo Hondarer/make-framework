@@ -93,7 +93,12 @@ def _parse_target_path(header: bytes, patch_name: str) -> str:
         )
     rest = header[len(b"+++ ") :]
     path_bytes = rest.split(b"\t", 1)[0].strip()
-    path_str = path_bytes.decode("utf-8", errors="replace")
+    try:
+        path_str = path_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise PatchError(
+            f"{patch_name}: '+++' 見出しのパスを UTF-8 として読めません: {path_bytes!r}"
+        ) from exc
     parts = path_str.split("/", 1)
     if len(parts) != 2 or not parts[1]:
         raise PatchError(

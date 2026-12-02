@@ -283,7 +283,6 @@ PY
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             encoding="utf-8",
-            errors="replace",
             timeout=240,
         )
         assert res.returncode == 0, f"{label} 失敗:\n{res.stdout}"

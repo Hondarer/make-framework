@@ -506,9 +506,9 @@ def check_concurrent(root: Path) -> None:
     for process in processes:
         stdout, stderr = process.communicate(timeout=60)
         if process.returncode != 0:
-            raise AssertionError(stderr.decode("utf-8", errors="replace"))
+            raise AssertionError(stderr.decode("utf-8"))
         if stdout:
-            raise AssertionError(stdout.decode("utf-8", errors="replace"))
+            raise AssertionError(stdout.decode("utf-8"))
     if len(tree.gchs()) != 1:
         raise AssertionError(f"並行作成で PCH が複数できました: {tree.gchs()}")
     print("PASS: 並行作成でも PCH は 1 つ")

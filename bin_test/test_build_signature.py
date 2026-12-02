@@ -64,7 +64,7 @@ class BuildSignatureTest(unittest.TestCase):
         result = subprocess.run(
             [BASH, str(self.root / "framework/makefw/bin_internal/resolve_app_deps.sh"),
              "--signature", (self.root / "app" / app).as_posix(), mode],
-            env=self.env, capture_output=True, encoding="utf-8", errors="replace", timeout=60,
+            env=self.env, capture_output=True, encoding="utf-8", timeout=60,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         lines = result.stdout.splitlines()

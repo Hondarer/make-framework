@@ -630,6 +630,8 @@ def _compile_gch(
 
 def _write_gch_warnings(gch: Path, stderr_bytes: bytes) -> None:
     """作成時の警告を auto_<識別子>.warn に残し、警告が無ければ消す。"""
+    # コンパイラが警告に引用するソース行は、外部由来のヘッダーを含み UTF-8 とは限らない。
+    # 目的は警告の行の抽出のため、デコードできない文字は置き換えて抽出を続ける。
     text = re.sub(r"\x1b\[[0-9;]*[mK]", "", stderr_bytes.decode("utf-8", errors="replace"))
     warnings = [line for line in text.splitlines() if re.search(r": (warning|警告)[ :]", line)]
     warn_path = gch.with_name(gch.name.removesuffix(".h.gch") + ".warn")

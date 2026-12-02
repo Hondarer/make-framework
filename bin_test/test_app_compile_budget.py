@@ -109,7 +109,6 @@ sys.exit(int(fail))
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             encoding="utf-8",
-            errors="replace",
             timeout=120,
         )
         if check:
@@ -279,7 +278,6 @@ exec "{Path(sys.executable).as_posix()}" "{self.worker.as_posix()}" "{self.root.
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             encoding="utf-8",
-            errors="replace",
             timeout=60,
         )
         self.assertNotEqual(result.returncode, 0, result.stdout)
@@ -364,7 +362,6 @@ inspect:
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             encoding="utf-8",
-            errors="replace",
             timeout=30,
         )
         if check:

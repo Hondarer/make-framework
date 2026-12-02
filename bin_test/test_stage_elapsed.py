@@ -67,7 +67,7 @@ esac
              "MAKEFW_HOME=" + (self.root / "framework" / "makefw").as_posix(),
              "WORKSPACE_DIR=" + self.root.as_posix(), goal],
             cwd=self.app, env=self.env, capture_output=True,
-            encoding="utf-8", errors="replace", timeout=120,
+            encoding="utf-8", timeout=120,
         )
         output = result.stdout + result.stderr
         self.assertEqual(result.returncode == 0, success, output)

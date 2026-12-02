@@ -121,7 +121,7 @@ def read_config_values(path: Path, key: str) -> list[str]:
     pending_operator = ""
     pending_value = ""
 
-    for raw_line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
         line = raw_line.rstrip()
         if pending_key:
             continued = line.endswith("\\")
