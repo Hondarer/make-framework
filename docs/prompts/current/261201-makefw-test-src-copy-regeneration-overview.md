@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-02 11:45:00 JST
+最終更新日時: 2026-12-02 12:30:00 JST
 最終更新エージェント: claude code (Opus 5.5。主セッション session_01KJc53RXB6vnzTceeSeQ6NU から起動したサブエージェント)
 稼働 OS: Linux (WSL)
 上流文書: なし (2026-12-01 の対話でのユーザーの決定から開始した案件です)。過去の残課題 `../past/261125-makefw-backlog-backlog.md` の BL-002 を、2026-12-01 からこの案件で対策します。
@@ -166,6 +166,7 @@
 | 2026-12-01 20:01 | 対象範囲の追加と最終仕様の改訂 | 対話でのユーザーの指示 (主エージェント経由。「makefw の再発防止の BL-001、002 は今回対処したい。」) により、この案件の残課題一覧の BL-001 と BL-002 を対象範囲に追加 ([LADR-009](261201-makefw-test-src-copy-regeneration-lightadr.md#ladr-009-試作で見つけた-2-件をこの案件で直す))。原因を実際のソースと試作で確定し、修正の方式が事実から決まったため、追加の質問は作らず、最終仕様を改訂 (検討用 Markdown の版は 3 のまま)。残課題一覧の 2 件を「対応中」に変更。第 2 ゲート (改訂した最終仕様の承認) の受付待ち |
 | 2026-12-02 | 第 2 ゲートの通過 | 対話で、ユーザーが最終仕様を承認 (testfw 側の案件と同時)。作業の実施に着手 |
 | 2026-12-02 06:40 | 実装の反映 | U1 から U6、U8 の完了後に、makefw df3c627 (実装) と 5525066 (記録)、testfw 54e178a (testfw 側の U6)、ルート 1ed57c5f (サブモジュールの参照) を push |
+| 2026-12-02 | CI の確認 | ルート 1ed57c5f の CI (実行 46748364797) の全ジョブが成功。warnings-summary の注釈と `*-warns` の成果物はなし |
 | 2026-12-02 | Windows の確認と第 3 ゲートの手前 | Windows 側のセッションで U7 が成功。対策元の BL-002 とこの案件の残課題を対策済みへ更新し、成果物の承認待ちで停止 |
 
 ## 反映と検証の記録
@@ -195,6 +196,6 @@ U7 (2026-12-02、Windows 側のセッション。ルート 1ed57c5f、makefw 552
 
 受入条件: 「対象成果物と合意版」の受入条件のすべてに、U4 の局所テスト (Linux と Windows)、U8、U2 と U3 の検証コマンドで適合することを確かめました。簡易 ADR の決定 (LADR-001 から LADR-009) と実装の食い違いはありません。
 
-CI (ルート 1ed57c5f、実行 46748364797): build-and-test-linux (ol8、ol9、ol10)、build-and-test-windows、docs の 5 ジョブが成功。ビルド ログの成果物 (`windows-logs`、`linux-ol8-logs`、`linux-ol9-logs`、`linux-ol10-logs`) に、内容がある `.warn` ファイルと複製の手編集の警告はありません。Windows のログの警告 2 行は外部配布物の OpenSSL (`ms\uplink.c` の C4311) のもので、この変更とは無関係です。verify-gen と warnings-summary は、2026-12-02 11:45 の時点で GitHub ホストのランナーの空き待ち (queued) で、未確認です。
+CI (ルート 1ed57c5f、実行 46748364797): build-and-test-linux (ol8、ol9、ol10)、build-and-test-windows、docs の 5 ジョブが成功。ビルド ログの成果物 (`windows-logs`、`linux-ol8-logs`、`linux-ol9-logs`、`linux-ol10-logs`) に、内容がある `.warn` ファイルと複製の手編集の警告はありません。Windows のログの警告 2 行は外部配布物の OpenSSL (`ms\uplink.c` の C4311) のもので、この変更とは無関係です。verify-gen、warnings-summary、deploy-pages も成功し、全ジョブが成功しました。warnings-summary の注釈と `*-warns` の成果物はありません。
 
 未完了項目: なし。残課題一覧の BL-001 と BL-002 は対策済みです。対策元 `../past/261125-makefw-backlog-backlog.md` の BL-002 を対策済みへ更新しました。
