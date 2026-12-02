@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-02 09:40:00 JST
+最終更新日時: 2026-12-02 11:45:00 JST
 最終更新エージェント: claude code (Opus 5.5。主セッション session_01KJc53RXB6vnzTceeSeQ6NU から起動したサブエージェント)
 稼働 OS: Linux (WSL)
 上流文書: なし (2026-12-01 の対話でのユーザーの決定から開始した案件です)。過去の残課題 `../past/261125-makefw-backlog-backlog.md` の BL-002 を、2026-12-01 からこの案件で対策します。
@@ -194,5 +194,7 @@ U7 (2026-12-02、Windows 側のセッション。ルート 1ed57c5f、makefw 552
 - テストの後の `git status --short` は空。コミットと push はなし。
 
 受入条件: 「対象成果物と合意版」の受入条件のすべてに、U4 の局所テスト (Linux と Windows)、U8、U2 と U3 の検証コマンドで適合することを確かめました。簡易 ADR の決定 (LADR-001 から LADR-009) と実装の食い違いはありません。
+
+CI (ルート 1ed57c5f、実行 46748364797): build-and-test-linux (ol8、ol9、ol10)、build-and-test-windows、docs の 5 ジョブが成功。ビルド ログの成果物 (`windows-logs`、`linux-ol8-logs`、`linux-ol9-logs`、`linux-ol10-logs`) に、内容がある `.warn` ファイルと複製の手編集の警告はありません。Windows のログの警告 2 行は外部配布物の OpenSSL (`ms\uplink.c` の C4311) のもので、この変更とは無関係です。verify-gen と warnings-summary は、2026-12-02 11:45 の時点で GitHub ホストのランナーの空き待ち (queued) で、未確認です。
 
 未完了項目: なし。残課題一覧の BL-001 と BL-002 は対策済みです。対策元 `../past/261125-makefw-backlog-backlog.md` の BL-002 を対策済みへ更新しました。
