@@ -4,6 +4,23 @@
 # 読み込み時に展開されるため、これらの include より前に確定させる
 OUTPUT_DIR ?= bin
 
+# テストの実行ファイルのビルド時の入力の署名 (obj/build_input.signature)
+# テストのディレクトリ (CURDIR に /test/ を含む。MAKEFW_TEST_LEAF と同じ判定) の
+# 実行ファイルのリンクだけで記録する。prod/ のビルドでは記録しない。
+# 署名は testfw の compute_test_signature.sh が求め、exec_test_c_cpp.sh の test.stamp と共有する。
+# 署名は、コンパイルの前 (TEST_SRCS / ADD_SRCS の配置の後) に _makefw_build_input_pre が計算し、
+# リンクの成功後に記録する。リンクに失敗した場合は記録を削除する。make -n では作成も削除もしない。
+# Record the build-time input signature only for test executables (not for prod/).
+MAKEFW_BUILD_INPUT_PRE :=
+ifneq ($(strip $(TESTFW_HOME)),)
+    ifneq (,$(findstring /test/,$(CURDIR)))
+        ifndef NO_LINK
+            MAKEFW_BUILD_INPUT_PRE := _makefw_build_input_pre
+            MAKEFW_BUILD_INPUT_SH := $(TESTFW_HOME)/bin_internal/compute_test_signature.sh
+        endif
+    endif
+endif
+
 include $(call _makefw_escape_path,$(WORKSPACE_DIR)/framework/makefw/makefiles/_collect_srcs.mk)
 include $(call _makefw_escape_path,$(WORKSPACE_DIR)/framework/makefw/makefiles/_flags.mk)
 include $(call _makefw_escape_path,$(WORKSPACE_DIR)/framework/makefw/makefiles/_should_skip.mk)
@@ -381,6 +398,62 @@ $(OBJDIR)/.gitignore_stamp: $(foreach path,$(call _makefw_pack_path_roots,$(MAKE
 $(notdir $(CP_SRCS) $(LINK_SRCS)): | $(OBJDIR)/.gitignore_stamp
 endif
 
+# ビルド時の入力の署名 (テストのディレクトリの実行ファイルのリンクだけ)
+# Build-time input signature (test executable links only)
+ifneq ($(MAKEFW_BUILD_INPUT_PRE),)
+MAKEFW_BUILD_INPUT_FILE := $(OBJDIR)/build_input.signature
+MAKEFW_BUILD_INPUT_PENDING := $(OBJDIR)/build_input.signature.pending
+# compute_test_signature.sh へ、exec_test_c_cpp.sh と同じ環境変数を渡す。
+_MAKEFW_BUILD_INPUT_ENV = TEST_SRCS="$(TEST_SRCS)" ADD_SRCS="$(ADD_SRCS)" MAKEFW_TEST_LIBS="$(LIBSFILES)"
+
+# コンパイルの前に入力の署名を計算する。TEST_SRCS / ADD_SRCS の配置の後に実行する。
+# 計算に失敗した場合は、署名を残さない (リンクの後に記録を削除し、make test が毎回作り直す)。
+# make -n ではレシピを実行しないため、何も作成しない。
+.PHONY: _makefw_build_input_pre
+_makefw_build_input_pre: $(notdir $(LINK_SRCS)) $(notdir $(CP_SRCS)) | $(OBJDIR)
+	@rm -f "$(MAKEFW_BUILD_INPUT_PENDING)"; \
+	if $(_MAKEFW_BUILD_INPUT_ENV) "$(SHELL)" "$(MAKEFW_BUILD_INPUT_SH)" > "$(MAKEFW_BUILD_INPUT_PENDING).tmp" 2>/dev/null \
+		&& [ -s "$(MAKEFW_BUILD_INPUT_PENDING).tmp" ]; then \
+		mv -f "$(MAKEFW_BUILD_INPUT_PENDING).tmp" "$(MAKEFW_BUILD_INPUT_PENDING)"; \
+	else \
+		rm -f "$(MAKEFW_BUILD_INPUT_PENDING).tmp"; \
+	fi
+
+# リンクの成功後に、コンパイルの前に計算した署名を記録する。失敗した場合は記録を削除する。
+# 署名が求められなかった場合も、古い記録を残さない。実際にリンクしたときだけ使う。
+define _MAKEFW_RECORD_BUILD_INPUT
+if [ "$$_rc" = 0 ] && [ -s "$(MAKEFW_BUILD_INPUT_PENDING)" ]; then \
+	mv -f "$(MAKEFW_BUILD_INPUT_PENDING)" "$(MAKEFW_BUILD_INPUT_FILE)" || _rc=$$?; \
+else \
+	rm -f "$(MAKEFW_BUILD_INPUT_FILE)" "$(MAKEFW_BUILD_INPUT_PENDING)"; \
+fi
+endef
+
+# make test の実行前に、現在の入力の署名とビルド時の記録を比べる。
+# 異なる場合、または記録がない場合は、このディレクトリのオブジェクトと実行ファイルを削除して
+# 作り直す。署名を求められない場合は、比べずにそのまま実行する (実行側も省略しない)。
+# make -n ではレシピを実行しない。ここは再帰 make を含むため、-n のときは空に展開する。
+define _MAKEFW_CHECK_BUILD_INPUT
+build_input_now=$$(mktemp); \
+if $(_MAKEFW_BUILD_INPUT_ENV) "$(SHELL)" "$(MAKEFW_BUILD_INPUT_SH)" > "$$build_input_now" 2>/dev/null && [ -s "$$build_input_now" ]; then \
+	if [ ! -f "$(MAKEFW_BUILD_INPUT_FILE)" ] || ! cmp -s "$$build_input_now" "$(MAKEFW_BUILD_INPUT_FILE)"; then \
+		echo "INFO: Rebuilding test (the build-time input signature differs from the current inputs or is missing)"; \
+		rm -f "$(OUTPUT_DIR)/$(TARGET)" "$(MAKEFW_BUILD_INPUT_FILE)" "$(OBJDIR)"/*.o "$(OBJDIR)"/*.obj; \
+		rm -f "$$build_input_now"; \
+		echo "$(MAKE) _test_build"; \
+		$(MAKE) _test_build || exit $$?; \
+	fi; \
+fi; \
+rm -f "$$build_input_now"; 
+endef
+else
+_MAKEFW_RECORD_BUILD_INPUT = :
+_MAKEFW_CHECK_BUILD_INPUT =
+endif
+ifneq ($(findstring n,$(filter-out --%,$(firstword $(MAKEFLAGS)))),)
+_MAKEFW_CHECK_BUILD_INPUT =
+endif
+
 ifndef NO_LINK
     # 実行体の生成
     # Build the executable
@@ -403,6 +476,7 @@ $(OUTPUT_DIR)/$(TARGET): $(MAKEFW_ARTIFACT_DEPS) $(MAKEFW_ARTIFACT_OBJS) $(LINK_
 					set -o pipefail; LANG=$(FILES_LANG) $(LD) $(LDFLAGS) -o $@ $$all_objs $(LINK_INPUTS) $(LIBS) -fdiagnostics-color=always 2>&1 | $(ICONV) | $(CAPTURE_WARNINGS) $(OUTPUT_DIR)/$(TARGET).warn; \
 					_rc=$$?; \
 					$(_MAKEFW_SAVE_LINK_OBJECTS); \
+					$(_MAKEFW_RECORD_BUILD_INPUT); \
 				else \
 					_rc=0; \
 				fi; fi; \
@@ -428,6 +502,7 @@ $(OUTPUT_DIR)/$(TARGET): $(MAKEFW_ARTIFACT_DEPS) $(MAKEFW_ARTIFACT_MSVC_COMPILE)
 					set -o pipefail; MSYS_NO_PATHCONV=1 "$(LD)" $(LDFLAGS) /PDB:$(patsubst %.exe,%.pdb,$@) /ILK:$(OBJDIR)/$(patsubst %.exe,%.ilk,$@) /OUT:$@ @$$rsp_file $(LIBS) 2>&1 | $(MAKEFW_POWERSHELL_COMMAND) -File "$(MAKEFW_HOME)/bin_internal/msvc_link_filter.ps1" | $(CAPTURE_WARNINGS) $(OUTPUT_DIR)/$(TARGET).warn; \
 					_rc=$$?; \
 					$(_MAKEFW_SAVE_LINK_OBJECTS); \
+					$(_MAKEFW_RECORD_BUILD_INPUT); \
 				else \
 					_rc=0; \
 				fi; fi; \
@@ -456,7 +531,7 @@ show-exepath:
 # Linux では gcc_pch.py が共通 include の .gch を用意し、コンパイルへ -include を足す
 define compile_rule_template
 ifdef PLATFORM_LINUX
-$$(OBJDIR)/%.o: %.$(1) $$(OBJDIR)/%.d $$(notdir $$(LINK_SRCS)) $$(notdir $$(CP_SRCS)) | $$(OBJDIR)
+$$(OBJDIR)/%.o: %.$(1) $$(OBJDIR)/%.d $$(notdir $$(LINK_SRCS)) $$(notdir $$(CP_SRCS)) | $$(OBJDIR) $$(MAKEFW_BUILD_INPUT_PRE)
 		@set -o pipefail; \
 		if echo $$(TEST_SRCS) | grep -q $$(notdir $$<); then \
 			_makefw_pch_for_test=1; \
@@ -613,6 +688,7 @@ _test_main: $(call _makefw_escape_path,$(TESTSH))
 					exit 1; \
 				fi; \
 				status=0; \
+				$(_MAKEFW_CHECK_BUILD_INPUT) \
 				export TEST_SRCS="$(TEST_SRCS)" && export ADD_SRCS="$(ADD_SRCS)" && export MAKEFW_TEST_LIBS="$(LIBSFILES)" && "$(SHELL)" "$(TESTSH)" > >($(ICONV)) 2> >($(ICONV) >&2) || status=$$?; \
 				exit $$status
     else
