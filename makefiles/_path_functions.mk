@@ -9,7 +9,8 @@ _makefw_decode_path = $(subst __MAKEFW_SPACE__,$(_makefw_space),$(1))
 _makefw_escape_path = $(subst $(_makefw_space),\$(_makefw_space),$(1))
 _makefw_path_dir = $(call _makefw_decode_path,$(dir $(call _makefw_encode_path,$(1))))
 _makefw_path_notdir = $(call _makefw_decode_path,$(notdir $(call _makefw_encode_path,$(1))))
-_makefw_path_abspath = $(call _makefw_decode_path,$(abspath $(call _makefw_encode_path,$(subst \,/,$(1)))))
+# $(abspath) は長い語を黙って捨てるため使わず、_makefw_path_encoded_abspath (下記) で字句的に畳む。
+_makefw_path_abspath = $(call _makefw_decode_path,$(call _makefw_path_encoded_abspath,$(call _makefw_encode_path,$(subst \,/,$(1)))))
 _makefw_path_exists = $(wildcard $(call _makefw_escape_path,$(1)))
 
 # 一覧を単一のコマンドへ展開せず、実体確認が必要なパスだけを個別に照合する。
@@ -48,7 +49,25 @@ _makefw_path_relative_abs = $(call _makefw_path_relative_from,$(subst /, ,$(call
 _makefw_path_in_workspace = $(or $(if $(WORKSPACE_DIR),,1),$(filter $(call _makefw_encode_path,$(WORKSPACE_DIR))/%,$(1)/))
 _makefw_path_relative_in_workspace = $(if $(call _makefw_path_in_workspace,$(1)),$(call _makefw_path_relative_abs,$(1)),$(1))
 _makefw_path_is_absolute = $(or $(filter /%,$(1)),$(findstring :/,$(1)))
-_makefw_path_encoded_abspath = $(abspath $(if $(call _makefw_path_is_absolute,$(1)),$(1),$(call _makefw_encode_path,$(CURDIR))/$(1)))
+
+# 符号化済みの絶対パスの . と .. を、make の関数だけで字句的に畳む。
+# GNU make の $(abspath) は、PATH_MAX 以上の長さの語を黙って捨てる (mingw の make では 260)。
+# 空白の符号化で長くなった語や、../ を含む長い相対パスが消え、ADD_SRCS などが空のまま進む。
+# see: https://git.savannah.gnu.org/cgit/make.git/tree/src/function.c?h=4.4.1 (func_abspath)
+# ルートは /、// (UNC。サーバー名と共有名も残す)、ドライブ (C:) とし、ルートより上へ戻る .. は
+# $(abspath) と同じくルートで止める。. は先に除き、.. があるときだけ要素を順にたどる。
+# 引数: $(1)=処理済みの要素、$(2)=残りの要素
+_makefw_path_drop_last = $(wordlist 2,$(words $(1)),. $(1))
+_makefw_path_collapse = $(if $(2),$(call _makefw_path_collapse,$(if $(findstring |$(firstword $(2))|,|..|),$(call _makefw_path_drop_last,$(1)),$(1) $(firstword $(2))),$(call _makefw_path_rest,$(2))),$(1))
+_makefw_path_collapse_dots = $(if $(filter ..,$(1)),$(strip $(call _makefw_path_collapse,,$(1))),$(1))
+_makefw_path_join = $(subst $(_makefw_space),/,$(strip $(1)))
+_makefw_path_root_unc = $(if $(filter //%,$(1)),$(wordlist 1,2,$(2)))
+_makefw_path_root_drive = $(if $(filter /%,$(1)),,$(if $(findstring :,$(firstword $(2))),$(firstword $(2))))
+_makefw_path_lexical_join = $(if $(filter //%,$(1)),//$(call _makefw_path_join,$(2) $(3)),$(if $(filter /%,$(1)),/$(call _makefw_path_join,$(3)),$(if $(2),$(2)/$(call _makefw_path_join,$(3)),$(call _makefw_path_join,$(3)))))
+_makefw_path_lexical_split = $(call _makefw_path_lexical_join,$(1),$(2),$(call _makefw_path_collapse_dots,$(filter-out .,$(wordlist $(words x $(2)),$(words $(3)),$(3)))))
+_makefw_path_lexical_abspath = $(call _makefw_path_lexical_split,$(1),$(or $(call _makefw_path_root_unc,$(1),$(subst /, ,$(1))),$(call _makefw_path_root_drive,$(1),$(subst /, ,$(1)))),$(subst /, ,$(1)))
+_makefw_path_abspath_error = $(error Failed to resolve an absolute path: $(call _makefw_decode_path,$(1)))
+_makefw_path_encoded_abspath = $(if $(strip $(1)),$(or $(call _makefw_path_lexical_abspath,$(if $(call _makefw_path_is_absolute,$(1)),$(1),$(call _makefw_encode_path,$(CURDIR))/$(1))),$(call _makefw_path_abspath_error,$(1))))
 
 # 正規化後も空白が残るパスは、ビルド グラフやコマンドで分割されるため使えない。
 # Windows では 8.3 形式の短い名前を試す。短い名前はボリュームの設定で生成されない場合があり、

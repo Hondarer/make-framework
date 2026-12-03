@@ -203,6 +203,33 @@ inspect:
         self.assertEqual(lines[3], "../../cbin")
         self.assertEqual(lines[4], "../../../prod/libsrc/example.c")
 
+    def test_long_source_paths_are_not_dropped(self):
+        # GNU make の $(abspath) は PATH_MAX (mingw では 260、Linux では 4096) 以上の語を黙って捨てる。
+        # 正規化で長い語が消えると、ADD_SRCS が空のまま成功するため、どちらの OS でも超える長さにする。
+        # see: https://git.savannah.gnu.org/cgit/make.git/tree/src/function.c?h=4.4.1 (func_abspath)
+        leaf = "app/sample/test/src/example"
+        self.template(leaf)
+        self.write("app/sample/appdeps.mk", "APP_DEPS :=\n")
+        self.write("app/sample/prod/libsrc/example.c", "int example(void) { return 1; }\n")
+        self.write("app/sample/prod/libsrc/other.c", "int other(void) { return 2; }\n")
+        padding = "./" * 2100
+        long_paths = [
+            padding + "../../../prod/libsrc/example.c",
+            padding + "../example/../../../prod/libsrc/other.c",
+        ]
+        self.assertGreater(min(len(path) for path in long_paths), 4096)
+        self.write(leaf + "/makepart.mk", "ADD_SRCS += " + " ".join(long_paths) + "\n")
+        self.write(leaf + "/makelocal.mk", """MAKEFW_BUILD := 0
+.PHONY: inspect
+inspect:
+	@printf '%s\\n' "$(words $(ADD_SRCS))" "$(ADD_SRCS)"
+""")
+        lines = self.make(leaf, "inspect").splitlines()
+        self.assertEqual(lines[0], "2")
+        self.assertEqual(
+            lines[1].split(),
+            ["../../../prod/libsrc/example.c", "../../../prod/libsrc/other.c"])
+
     def test_paths_outside_workspace(self):
         leaf = "app/sample/prod/src/example"
         self.template(leaf)

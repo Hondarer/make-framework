@@ -542,7 +542,7 @@ INCDIR += $(WORKSPACE_DIR)/framework/testfw/include
 
 1. `prepare.mk` が `CURDIR` から `app/<appname>` を抽出し、`APP_DIR` と `MYAPP_DIR` に絶対パスを設定します
 2. `makepart.mk` / `makechild.mk` / `makelocal.mk` の読み込み後、パス系変数 (`INCDIR`, `SYSTEM_INCDIR`, `LIBSDIR`, `OUTPUT_DIR`, `TEST_SRCS`, `ADD_SRCS`) を一括正規化します
-3. 正規化は GNU Make の `abspath` と文字列関数だけで行い、解析のたびに外部プロセスを起動しません。シンボリック リンクは解決しません。Windows で MSYS 形式 (`/d/...`) のパスを明示した場合だけ、`cygpath` を使う補助スクリプトで変換します
+3. 正規化は GNU Make の文字列関数だけで `.` と `..` を字句的に畳み、解析のたびに外部プロセスを起動しません。GNU Make の `abspath` は、PATH_MAX (mingw の make では 260 文字) 以上の長さのパスを黙って捨てるため使いません。シンボリック リンクは解決しません。Windows で MSYS 形式 (`/d/...`) のパスを明示した場合だけ、`cygpath` を使う補助スクリプトで変換します
 4. ワークスペース内のパスは、実行ディレクトリからの相対パスになります。配置先に含まれる半角空白を make の単語区切りと混同しないためです。ワークスペース外のパスは、同じドライブにあっても絶対パスのまま残します
 
 `APP_DIR`、`MYAPP_DIR`、`WORKSPACE_DIR`、`MAKEFW_HOME`、`TESTFW_HOME` 自体は絶対パスのままです。  
