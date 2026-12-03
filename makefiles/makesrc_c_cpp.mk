@@ -387,9 +387,14 @@ endif
 # スタンプは makepart.mk / makefile 群が更新されたときに再評価する。
 # CP_SRCS / LINK_SRCS のリストは makefile 側で静的に決まるため、
 # MAKEFILE_LIST を依存に置けばリスト変化を捕捉できる。
+# 一覧はレシピに展開せず、target-specific の export で環境変数として渡す。
+# Windows では MSYS の sh.exe が約 8,186 文字を超える -c の文字列を切り詰め (MSYS 3.6.10 で実測)、
+# .gitignore を作らずにスタンプだけが更新されるため。
+# see: https://sourceware.org/pipermail/cygwin/2014-May/215364.html
+$(OBJDIR)/.gitignore_stamp: export MAKEFW_IN_GITIGNORE = $(addprefix /,$(sort $(notdir $(CP_SRCS) $(LINK_SRCS))))
 $(OBJDIR)/.gitignore_stamp: $(foreach path,$(call _makefw_pack_path_roots,$(MAKEFILE_LIST)),$(call _makefw_escape_path,$(call _makefw_decode_path,$(path)))) | $(OBJDIR)
 	@tmp=$$(mktemp .gitignore.tmp.XXXXXX); \
-	printf '%s\n' $(addprefix /,$(sort $(notdir $(CP_SRCS) $(LINK_SRCS)))) > "$$tmp" \
+	printf '%s\n' $$MAKEFW_IN_GITIGNORE > "$$tmp" \
 		&& mv "$$tmp" .gitignore \
 		|| { rc=$$?; rm -f "$$tmp"; exit $$rc; }
 	@touch $@
@@ -641,6 +646,10 @@ endif
 .PHONY: clean _clean_main
 clean: _pre_clean_hook _clean_main _post_clean_hook
 
+# .gitignore の一覧は .gitignore_stamp と同じ理由で環境変数として渡し、削除の一覧はレシピ行を分ける。
+# see: https://sourceware.org/pipermail/cygwin/2014-May/215364.html
+_clean_main: export MAKEFW_IN_CLEAN_GITIGNORE = $(addprefix /,$(MAKEFW_CLEAN_GITIGNORE_SRCS))
+
 # 実際のクリーン処理
 # Actual clean process
 _clean_main:
@@ -650,9 +659,9 @@ _clean_main:
     # Replace .gitignore through a unique temporary file
     ifneq ($(strip $(MAKEFW_CLEAN_GITIGNORE_SRCS)),)
 		@tmp=$$(mktemp .gitignore.tmp.XXXXXX); \
-		printf '%s\n' $(addprefix /,$(MAKEFW_CLEAN_GITIGNORE_SRCS)) > "$$tmp" && mv "$$tmp" .gitignore || { rc=$$?; rm -f "$$tmp"; exit $$rc; }
+		printf '%s\n' $$MAKEFW_IN_CLEAN_GITIGNORE > "$$tmp" && mv "$$tmp" .gitignore || { rc=$$?; rm -f "$$tmp"; exit $$rc; }
     endif
-	-rm -rf $(strip $(CLEAN_COMMON) $(CLEAN_OS)) *.warn
+	$(call _makefw_clean_paths_chunked,$(strip $(CLEAN_COMMON) $(CLEAN_OS)) *.warn)
     # 空ディレクトリを削除する。obj は全 CRT サブディレクトリを含めて削除する
     # Remove directories. Remove obj entirely including all CRT subdirs
 	@rmdir "$(call _relpath,$(OUTPUT_DIR))" 2>/dev/null; rm -rf obj 2>/dev/null; true

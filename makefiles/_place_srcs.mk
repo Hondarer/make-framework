@@ -110,3 +110,16 @@ endef
 # ファイルごとの依存関係を動的に定義
 # Dynamically define file-by-file dependencies
 $(foreach cp_src,$(CP_SRCS),$(eval $(call generate_cp_src_rule,$(notdir $(cp_src)),$(cp_src))))
+
+# 引き込んだソースなどの多数のパスを削除するレシピを、32 語ずつの複数のレシピ行に分けて組み立てる。
+# 1 行に展開すると、Windows では MSYS の sh.exe が約 8,186 文字を超える -c の文字列を切り詰め
+# (MSYS 3.6.10 で実測)、後ろのパスが削除されないまま残るため。
+# レシピ行ごとに先頭の - を付け、失敗しても clean を続ける。
+# 引数: $(1)=削除するパスの一覧
+# see: https://sourceware.org/pipermail/cygwin/2014-May/215364.html
+# Build a removal recipe as multiple lines of up to 32 words each (MSYS truncates long -c arguments).
+define _makefw_newline
+
+
+endef
+_makefw_clean_paths_chunked = $(if $(strip $(1)),-rm -rf $(wordlist 1,32,$(1))$(if $(word 33,$(1)),$(_makefw_newline)$(call _makefw_clean_paths_chunked,$(wordlist 33,$(words $(1)),$(1)))))
