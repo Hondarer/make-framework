@@ -398,13 +398,30 @@ $(OBJDIR)/.gitignore_stamp: $(foreach path,$(call _makefw_pack_path_roots,$(MAKE
 $(notdir $(CP_SRCS) $(LINK_SRCS)): | $(OBJDIR)/.gitignore_stamp
 endif
 
+# テストの入力の一覧 (TEST_SRCS、ADD_SRCS、リンクするライブラリ) を、環境変数でレシピへ渡す。
+# 一覧をレシピの文字列に展開すると、ADD_SRCS が多いテストでコマンド行が長くなる。
+# Windows のネイティブの make は、レシピを MSYS の sh.exe へ -c の引数として渡す。
+# MSYS (Cygwin 由来) のランタイムは、ネイティブのプロセスから受け取った引数を約 8,186 文字で切り詰め
+# (MSYS 3.6.10 で実測)、引用符の対応が崩れて sh が構文エラーで終わる。
+# 環境変数で渡し、レシピの長さを入力の数に依存させない。
+# 名前を TEST_SRCS などと分けるのは、レシピの中の再帰 make が環境変数を make の変数として取り込み、
+# makepart.mk の += が環境変数の値へ追記するのを避けるためである。
+# see: https://sourceware.org/pipermail/cygwin/2014-May/215364.html
+# Pass the test input lists to recipes via the environment so that the recipe length does not
+# depend on the number of inputs (MSYS truncates long -c arguments from native processes).
+_MAKEFW_INPUT_LIST_TARGETS := _test_main _makefw_build_input_pre
+$(_MAKEFW_INPUT_LIST_TARGETS): export MAKEFW_IN_TEST_SRCS = $(TEST_SRCS)
+$(_MAKEFW_INPUT_LIST_TARGETS): export MAKEFW_IN_ADD_SRCS = $(ADD_SRCS)
+$(_MAKEFW_INPUT_LIST_TARGETS): export MAKEFW_IN_TEST_LIBS = $(LIBSFILES)
+
 # ビルド時の入力の署名 (テストのディレクトリの実行ファイルのリンクだけ)
 # Build-time input signature (test executable links only)
 ifneq ($(MAKEFW_BUILD_INPUT_PRE),)
 MAKEFW_BUILD_INPUT_FILE := $(OBJDIR)/build_input.signature
 MAKEFW_BUILD_INPUT_PENDING := $(OBJDIR)/build_input.signature.pending
 # compute_test_signature.sh へ、exec_test_c_cpp.sh と同じ環境変数を渡す。
-_MAKEFW_BUILD_INPUT_ENV = TEST_SRCS="$(TEST_SRCS)" ADD_SRCS="$(ADD_SRCS)" MAKEFW_TEST_LIBS="$(LIBSFILES)"
+# 値はレシピに展開せず、_MAKEFW_INPUT_LIST_TARGETS の環境変数 (MAKEFW_IN_*) から受け取る。
+_MAKEFW_BUILD_INPUT_ENV = TEST_SRCS="$$MAKEFW_IN_TEST_SRCS" ADD_SRCS="$$MAKEFW_IN_ADD_SRCS" MAKEFW_TEST_LIBS="$$MAKEFW_IN_TEST_LIBS"
 
 # コンパイルの前に入力の署名を計算する。TEST_SRCS / ADD_SRCS の配置の後に実行する。
 # 計算に失敗した場合は、署名を残さない (リンクの後に記録を削除し、make test が毎回作り直す)。
@@ -689,7 +706,7 @@ _test_main: $(call _makefw_escape_path,$(TESTSH))
 				fi; \
 				status=0; \
 				$(_MAKEFW_CHECK_BUILD_INPUT) \
-				export TEST_SRCS="$(TEST_SRCS)" && export ADD_SRCS="$(ADD_SRCS)" && export MAKEFW_TEST_LIBS="$(LIBSFILES)" && "$(SHELL)" "$(TESTSH)" > >($(ICONV)) 2> >($(ICONV) >&2) || status=$$?; \
+				export TEST_SRCS="$$MAKEFW_IN_TEST_SRCS" && export ADD_SRCS="$$MAKEFW_IN_ADD_SRCS" && export MAKEFW_TEST_LIBS="$$MAKEFW_IN_TEST_LIBS" && "$(SHELL)" "$(TESTSH)" > >($(ICONV)) 2> >($(ICONV) >&2) || status=$$?; \
 				exit $$status
     else
         # コンパイルのみ (実行するテストはない)
