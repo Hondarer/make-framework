@@ -41,6 +41,8 @@ class MsvcCompileSourcesTest(unittest.TestCase):
             shell.chmod(0o755)
 
             # 生成ソースは前提条件のレシピで作る。一覧の評価が前提条件の完了より前だと漏れる。
+            # MAKEFW_POWERSHELL_COMMAND はレシピの sh が解釈するため、Windows のバックスラッシュが消えないように
+            # / 区切りにして引用符で囲む。
             (root / 'makefile').write_text(f'''MAKEFW_HOME := {home}
 WORKSPACE_DIR := {root}
 PLATFORM_WINDOWS := 1
@@ -49,7 +51,7 @@ OBJDIR := obj
 OUTPUT_DIR := obj
 TARGET := sample.lib
 LIB_TYPE := static
-MAKEFW_POWERSHELL_COMMAND := {shlex.quote(sys.executable)} {recorder}
+MAKEFW_POWERSHELL_COMMAND := {shlex.quote(pathlib.Path(sys.executable).as_posix())} {shlex.quote(recorder.as_posix())}
 MAKEFW_BUILD_INPUT_PRE := generate
 SRCS_C = $(sort $(wildcard *.c gen/*.c))
 SRCS_CPP =
