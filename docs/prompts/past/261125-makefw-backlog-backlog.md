@@ -25,7 +25,7 @@
 
 | 課題 ID | 題名 | 区分 | 優先度 / 影響度 | 状態 |
 | --- | --- | --- | --- | --- |
-| BL-001 | makefw のスクリプトのテストが errors="replace" でデコード エラーを隠している | 検討時見送り | 低 | 対応中 (継続案件 `261130-consumable-backlog-items-phase2`) |
+| BL-001 | makefw のスクリプトのテストが errors="replace" でデコード エラーを隠している | 検討時見送り | 低 | 対策済み (継続案件 `261130-consumable-backlog-items-phase2`。makefw fe44317 ほか) |
 | BL-002 | Windows で inject ファイルやフィルター ファイルを削除しても、古いコピーが使われ続ける可能性がある | 作業中摘出 | 低 | 対策済み (makefw の案件 `261201-makefw-test-src-copy-regeneration` で対策。makefw df3c627) |
 | BL-003 | mock のヘッダーを変えた後の MSVC の差分ビルドで、古いオブジェクトが残った事象が再現しない (再発時の調査) | 過去 backlog からの転記 | 低 | 移管済 (../current/261203-past-backlog-inventory-backlog.md の BL-001) |
 
@@ -51,6 +51,7 @@
 - **継続作業での経緯と対処**:
     - 2026-12-01: 継続案件 `261130-consumable-backlog-items-phase2` (全体管理文書 `../../../../../app/general/docs/prompts/current/261130-consumable-backlog-items-phase2-overview.md`) が、この課題を対象の 1 つとして検討を始めました。ユーザーの許可を受け、この課題の状態を「未着手」から「検討中」へ更新しました。
     - 2026-12-02: 継続案件 `261130-consumable-backlog-items-phase2` の最終仕様がユーザーに承認されました (2026-12-02、対話)。この課題の状態を「検討中」から「対応中」へ更新しました。対策は同案件の最終仕様の作業の単位 U11 から U16 で行います。
+    - 2026-12-03: 継続案件 `261130-consumable-backlog-items-phase2` の作業の単位 U11 から U16 で対策しました。第一者の Python の `errors=` を、解釈できないバイトが入りえない箇所からは外し (分類 1)、文字コードが決まっている入力は厳密にデコードし (分類 2)、任意のバイト列を表示や素通しに使う箇所だけ理由のコメント付きで残しました (分類 3)。makefw は fe44317、testfw は fd9f702、docsfw は 4c68269、doxyfw は bbb34d0、ルートは 5af33ba7、cjson は 2e95d58、porter は 3b92b21 です。makefw と testfw の `make bin-test` は Linux と Windows で成功しました。2026-12-03 の時点で、残っている `errors=` の 23 か所は、すべて直前に理由のコメントがあります。
 
 ### 影響範囲とリスク
 
