@@ -94,12 +94,14 @@ _run_msvc_compile = $(if $(strip $(4)),$(call _run_msvc_compile_body,$(1),$(2),$
 # 評価されて固定され、生成ソースがコンパイルから漏れる。$(file) はレシピの展開時
 # (前提条件の完了後) に評価されるため、一覧をレシピに書いていたときと同じ時点で求まる。
 # Windows の $(file) は改行を CRLF で書くため、読むときに CR を除く。
+# make -n でもレシピは展開されるため、-n では書かない (未作成の OBJDIR への書き込みで止まり、副作用も残る)。
 # see: https://sourceware.org/pipermail/cygwin/2014-May/215364.html
 # see: https://www.gnu.org/software/make/manual/html_node/File-Function.html
 # Write the source list with $(file) at recipe expansion time (after prerequisites) and read it in the shell.
+_msvc_dry_run = $(findstring n,$(filter-out --%,$(firstword $(MAKEFLAGS))))
 
 define _run_msvc_compile_body
-	@$(file >$(3)/$@.srcs,$(4))srcs=$$(tr -d '\r' < "$(3)/$@.srcs"); \
+	@$(if $(_msvc_dry_run),,$(file >$(3)/$@.srcs,$(4)))srcs=$$(tr -d '\r' < "$(3)/$@.srcs"); \
 	if [ -n "$$srcs" ]; then \
 		max_sources="$(MAKEFW_MSVC_SOURCES_PER_BATCH)"; \
 		max_chars="$(MAKEFW_MSVC_BATCH_MAX_CHARS)"; \
