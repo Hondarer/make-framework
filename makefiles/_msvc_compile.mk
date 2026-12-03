@@ -85,19 +85,21 @@ _msvc_compile: _msvc_compile_c_normal _msvc_compile_c_test _msvc_compile_cpp_nor
 # see: https://www.msys2.org/docs/filesystem-paths/#automatic-unix-windows-path-conversion
 _run_msvc_compile = $(if $(strip $(4)),$(call _run_msvc_compile_body,$(1),$(2),$(3),$(4),$(5)))
 
-# ソースの一覧はレシピに展開せず、target-specific の export で環境変数として渡す。
+# ソースの一覧はレシピに展開せず、レシピの展開時に $(file) でリスト ファイルへ書き、シェルが読む。
 # Windows のネイティブの make はレシピを MSYS の sh.exe へ -c の引数として渡し、
 # MSYS のランタイムはこれを約 8,186 文字で切り詰める (MSYS 3.6.10 で実測)。
 # 一覧をレシピに展開すると、ソースが多いディレクトリで引用符の対応が崩れて失敗する。
+# target-specific の export は使わない。make は、前提条件のレシピの環境を作るときにも
+# 継承した変数を展開するため、SRCS_*_DIRTY (_makefw_eval_once) が生成ソースの作成の前に
+# 評価されて固定され、生成ソースがコンパイルから漏れる。$(file) はレシピの展開時
+# (前提条件の完了後) に評価されるため、一覧をレシピに書いていたときと同じ時点で求まる。
+# Windows の $(file) は改行を CRLF で書くため、読むときに CR を除く。
 # see: https://sourceware.org/pipermail/cygwin/2014-May/215364.html
-# Pass the source lists via the environment (MSYS truncates long -c arguments from native processes).
-_msvc_compile_c_normal: export MAKEFW_IN_MSVC_SRCS = $(SRCS_C_NORMAL)
-_msvc_compile_c_test: export MAKEFW_IN_MSVC_SRCS = $(SRCS_C_TEST)
-_msvc_compile_cpp_normal: export MAKEFW_IN_MSVC_SRCS = $(SRCS_CPP_NORMAL)
-_msvc_compile_cpp_test: export MAKEFW_IN_MSVC_SRCS = $(SRCS_CPP_TEST)
+# see: https://www.gnu.org/software/make/manual/html_node/File-Function.html
+# Write the source list with $(file) at recipe expansion time (after prerequisites) and read it in the shell.
 
 define _run_msvc_compile_body
-	@srcs="$$MAKEFW_IN_MSVC_SRCS"; \
+	@$(file >$(3)/$@.srcs,$(4))srcs=$$(tr -d '\r' < "$(3)/$@.srcs"); \
 	if [ -n "$$srcs" ]; then \
 		max_sources="$(MAKEFW_MSVC_SOURCES_PER_BATCH)"; \
 		max_chars="$(MAKEFW_MSVC_BATCH_MAX_CHARS)"; \
