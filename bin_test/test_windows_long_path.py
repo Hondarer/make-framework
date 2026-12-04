@@ -152,6 +152,8 @@ all:
         self.assertEqual(0, returncode, output)
         self.assertIn("collected " + Path(ok).name, output)
 
+    # Windows では 260 文字以上のソースを作れない (長いパスを宣言しない Python では作成に失敗する) ため、Linux だけで確かめる。
+    @unittest.skipIf(os.name == "nt", "260 文字以上のソースは Windows で作れない")
     def test_linux_does_not_stop(self):
         long = self.source_of_length(260)
         returncode, output = self.run_collect("PLATFORM_LINUX := 1", add_srcs=long)
