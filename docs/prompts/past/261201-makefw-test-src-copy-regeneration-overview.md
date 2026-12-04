@@ -16,7 +16,7 @@
 
 この文書は、案件の識別、作業 WBS、対象範囲、確認状況、経緯を管理します。質問と回答の本文は検討用 Markdown (`261201-makefw-test-src-copy-regeneration-discussion.md`) に、決定事項は簡易 ADR (`261201-makefw-test-src-copy-regeneration-lightadr.md`) に記載し、この文書には重複して記載しません。
 
-関連案件: testfw の文書と `AGENTS.md` に複製の編集規則を明記する案件 (案 C) は、[261201 テスト ソース複製の編集規則 全体管理](../../../../testfw/docs/prompts/current/261201-testfw-test-src-copy-rule-overview.md) で管理します。
+関連案件: testfw の文書と `AGENTS.md` に複製の編集規則を明記する案件 (案 C) は、[261201 テスト ソース複製の編集規則 全体管理](../../../../testfw/docs/prompts/past/261201-testfw-test-src-copy-rule-overview.md) で管理します。
 
 ## 案件の識別
 
