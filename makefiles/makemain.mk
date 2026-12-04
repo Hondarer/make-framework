@@ -4,11 +4,15 @@
 # SUBDIRS が makelocal.mk / makepart.mk で明示指定済みなら宣言順を尊重する
 # (順序依存があるため、並列ビルド下でも宣言順に直列化する: 後段の連鎖を参照)。
 # 未指定ならワイルドカードで自動検出する (兄弟は独立とみなし並列を許容)。
+# ただし、検出したサブディレクトリに libsrc と src の双方がある場合は、src が
+# libsrc の成果物 (ライブラリ) をリンクするため、libsrc の完了後に src を処理する。
 # SUBDIRS explicitly set by makelocal.mk/makepart.mk -> honor declared order.
-# Otherwise auto-detect via wildcard (siblings assumed independent -> allow parallel).
+# Otherwise auto-detect via wildcard (siblings assumed independent -> allow parallel),
+# except that src waits for libsrc when both are detected (src links libsrc's output).
 ifeq ($(origin SUBDIRS),undefined)
     SUBDIRS := $(sort $(dir $(wildcard */GNUmakefile */makefile */Makefile)))
     _MAKEFW_SUBDIRS_ORDERED :=
+    _MAKEFW_SUBDIRS_AUTO := 1
 else
     _MAKEFW_SUBDIRS_ORDERED := 1
 endif
@@ -152,6 +156,18 @@ ifneq ($(SUBDIRS),)
         $(foreach d,$(SUBDIRS),\
             $(if $(_MAKEFW_PREV_SUBDIR),$(eval $(d): | $(_MAKEFW_PREV_SUBDIR)))\
             $(eval _MAKEFW_PREV_SUBDIR := $(d)))
+    endif
+
+    # SUBDIRS を自動検出し、libsrc と src の双方がある場合は、src を libsrc の完了後に
+    # 処理する (order-only 依存)。ほかの兄弟は並列のままとする。
+    # When SUBDIRS is auto-detected and both libsrc and src exist, process src after
+    # libsrc completes (order-only). Other siblings stay parallel.
+    ifneq ($(_MAKEFW_SUBDIRS_AUTO),)
+        ifneq ($(filter libsrc/,$(SUBDIRS)),)
+            ifneq ($(filter src/,$(SUBDIRS)),)
+src/: | libsrc/
+            endif
+        endif
     endif
 
     # 主要なターゲットにサブディレクトリ依存を追加 (サブディレクトリを先に処理)

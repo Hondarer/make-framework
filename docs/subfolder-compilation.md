@@ -84,6 +84,7 @@ default build clean run restore rebuild _gen _test_build: $(SUBDIRS)
 ```
 
 - `SUBDIRS` を指定しない場合は、`GNUmakefile`、`makefile`、`Makefile` のいずれかを含むサブディレクトリを検出し、並列に処理します。
+    - 検出したサブディレクトリに `libsrc` と `src` の双方がある場合は、`libsrc` の完了後に `src` を処理します。`src` は `libsrc` が作るライブラリをリンクするためです。そのほかのサブディレクトリは並列のままです。
 - `makelocal.mk` または `makepart.mk` で `SUBDIRS` を指定した場合は、指定した順に 1 つずつ処理します。
 - 特定の OS だけで使うサブディレクトリは、OS に応じて対象から外れます。
 - `make test` は、テストのビルド (`_test_build`) とテストの実行 (`_test_run`) の 2 段階で処理します。`_test_build` は上記の前提でサブディレクトリへ伝わり、`_test_run` は直下のテストを先に実行してからサブディレクトリを処理します。

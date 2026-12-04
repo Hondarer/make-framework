@@ -113,6 +113,17 @@ ifdef PLATFORM_LINUX
     endif
 endif
 
+# 開くパスが Windows の上限 (260 文字) 以上になるソースを、パスと長さを示して止める (Windows)
+# 止めないと、make が前提条件を見つけられず、原因の分からない「No rule to make target」で失敗する。
+# 長さは make の関数だけで数え、プロセスを起動しない (_path_functions.mk の _makefw_long_source_paths)。
+# Stop on sources whose open path is 260 characters or longer on Windows, showing the path and length.
+ifdef PLATFORM_WINDOWS
+    _MAKEFW_LONG_SOURCE_PATHS := $(call _makefw_long_source_paths,$(TEST_SRCS) $(ADD_SRCS))
+    ifneq ($(_MAKEFW_LONG_SOURCE_PATHS),)
+        $(error ERROR: Source paths are 260 characters or longer and cannot be opened on Windows: $(_MAKEFW_LONG_SOURCE_PATHS). Move the workspace to a shorter path. See framework/makefw/docs/path-restrictions.md)
+    endif
+endif
+
 # 以前の引き込み (コピー) の残骸を、配置の規則 (リンク) で必ず置き換えさせる (Linux)
 # 解析時はファイルを変更せず、置き換えはレシピの中だけで行う (make -n でファイルを変えない)。
 # Make the link rule replace leftovers of an earlier placement (copy) (Linux).

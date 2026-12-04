@@ -33,7 +33,7 @@ include $(call _makefw_escape_path,$(WORKSPACE_DIR)/framework/makefw/makefiles/_
 # Set test libraries
 # LINK_TEST が 1 の場合にのみ設定する
 ifneq ($(strip $(TESTFW_HOME)),)
-    TESTFW_INCLUDE_OVERRIDE := -I$(call _makefw_normalize_path,$(TESTFW_HOME)/include_override)
+    TESTFW_INCLUDE_OVERRIDE := -I$(call _makefw_normalize_path,$(TESTFW_HOME)/include_override,TESTFW_INCLUDE_OVERRIDE,build)
     TESTSH := $(TESTFW_HOME)/bin_internal/exec_test_c_cpp.sh
 endif
 
@@ -46,7 +46,9 @@ endif
 # 自 app と依存 app の test/include_override のうち、存在するものをテスト対象用の優先 include override パスとして使用する。
 # 依存 app が提供する override ヘッダーで、静的ライブラリなどリンク時に差し替えられない関数もテスト対象から置き換える。
 # 順序は prepare.mk が求めた依存閉包の順 (自 app が先頭) とする。
-MYAPP_INCLUDE_OVERRIDE := $(foreach dir,$(MAKEFW_AUTO_TEST_INCLUDE_OVERRIDE),$(if $(call _makefw_path_exists,$(call _makefw_decode_path,$(dir))),-I$(call _makefw_normalize_path,$(call _makefw_decode_path,$(dir)))))
+# include_override は INCDIR と同じくビルドのパスとして扱う (Windows で長いパスの上限を避けるため、
+# ワークスペースのパスが空白を含まない場合は畳んだ絶対パスで渡す。_path_functions.mk の _makefw_path_build_form)。
+MYAPP_INCLUDE_OVERRIDE := $(foreach dir,$(MAKEFW_AUTO_TEST_INCLUDE_OVERRIDE),$(if $(call _makefw_path_exists,$(call _makefw_decode_path,$(dir))),-I$(call _makefw_normalize_path,$(call _makefw_decode_path,$(dir)),MYAPP_INCLUDE_OVERRIDE,build)))
 
 ifeq ($(LINK_TEST), 1)
     ifeq ($(strip $(TESTFW_HOME)),)
@@ -63,7 +65,7 @@ ifeq ($(LINK_TEST), 1)
         LDFLAGS := $(filter-out -flto,$(LDFLAGS))
         # TARGET_ARCH を使用してプラットフォーム固有のパスを指定
         # Use TARGET_ARCH for platform-specific path (e.g., linux_el8_x64, linux_el9_x64, linux_el10_x64)
-        LIBSDIR += $(call _makefw_normalize_path,$(TESTFW_HOME)/gtest/lib/$(TARGET_ARCH))
+        LIBSDIR += $(call _makefw_normalize_path,$(TESTFW_HOME)/gtest/lib/$(TARGET_ARCH),LIBSDIR,build)
     else ifdef PLATFORM_WINDOWS
         # ステップ実行/カバレッジに支障となるオプションを除去
         #   /LTCG: リンク時コード生成 (プログラム全体最適化)
@@ -72,7 +74,7 @@ ifeq ($(LINK_TEST), 1)
         # MSVC_CRT_SUBDIR is calculated in prepare.mk from CONFIG and MSVC_CRT
         # TARGET_ARCH を使用してプラットフォーム固有のパスを指定
         # Use TARGET_ARCH for platform-specific path (e.g., windows_x64/md)
-        LIBSDIR += $(call _makefw_normalize_path,$(TESTFW_HOME)/gtest/lib/$(TARGET_ARCH)/$(MSVC_CRT_SUBDIR))
+        LIBSDIR += $(call _makefw_normalize_path,$(TESTFW_HOME)/gtest/lib/$(TARGET_ARCH)/$(MSVC_CRT_SUBDIR),LIBSDIR,build)
     endif
 
     ifneq ($(NO_GTEST_MAIN), 1)

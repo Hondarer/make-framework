@@ -29,6 +29,29 @@ _makefw_source_dirs_of_kind = $(foreach dir,$(sort $(dir $(1))),$(if $(filter $(
 _makefw_sources_in_dirs = $(foreach src,$(1),$(if $(filter $(dir $(src)),$(2)),$(src)))
 _makefw_clean_external_sources = $(sort $(notdir $(call _makefw_sources_in_dirs,$(TEST_SRCS) $(ADD_SRCS),$(call _makefw_source_dirs_of_kind,$(TEST_SRCS) $(ADD_SRCS),external))))
 
+# Windows でソースを開くパスの長さを、make の関数だけで数える (解析のたびにプロセスを起動しない)。
+# make には文字数を数える関数がないため、各文字の後ろに空白を入れて語の数を数える。
+# 数える文字は ASCII に限る。Windows の配置先は ASCII に限られる (docs/path-restrictions.md)。
+# 一覧にない文字は前後の文字と同じ語になり、少なく数えられる。
+_makefw_length_chars := a b c d e f g h i j k l m n o p q r s t u v w x y z \
+	A B C D E F G H I J K L M N O P Q R S T U V W X Y Z 0 1 2 3 4 5 6 7 8 9 \
+	/ . - _ : ~ + = @ ! ' & [ ] { } ^ ; % ` , ( ) \#
+# 引数: $(1)=文字列、$(2)=残りの文字の一覧
+_makefw_length_split = $(if $(2),$(call _makefw_length_split,$(subst $(firstword $(2)),$(firstword $(2)) ,$(1)),$(wordlist 2,$(words $(2)),$(2))),$(1))
+# 符号化済みのパスを、1 文字を 1 語とする一覧にする。符号化した空白は 1 文字として数える。
+_makefw_path_chars = $(call _makefw_length_split,$(subst __MAKEFW_SPACE__,_,$(1)),$(_makefw_length_chars))
+
+# 長いパスを宣言していないプロセス (make.exe、cl.exe、link.exe) は、開くパスの長さ
+# (相対パスは作業ディレクトリと \ で連結した長さ) が 260 文字以上になると、ファイルを開けない。
+# make は前提条件を見つけられず「No rule to make target」で止まり、原因が分からない。
+# see: https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation
+# $(1): ソースのパス 1 つ。開くパス (符号化済み) を返す。
+_makefw_source_open_path = $(if $(call _makefw_path_is_absolute,$(1)),$(1),$(call _makefw_encode_path,$(CURDIR))/$(1))
+# $(1): 開くパス (符号化済み)、$(2): その文字の一覧。260 文字以上なら「パス (長さ characters)」を返す。
+_makefw_long_source_entry = $(if $(word 260,$(2)),$(call _makefw_decode_path,$(1)) ($(words $(2)) characters))
+# $(1): ソースの一覧。開くパスが 260 文字以上のソースを、パスと長さの表示の形で返す。
+_makefw_long_source_paths = $(strip $(foreach src,$(1),$(call _makefw_long_source_entry,$(call _makefw_source_open_path,$(src)),$(call _makefw_path_chars,$(call _makefw_source_open_path,$(src))))))
+
 # 設定ファイルで \ により保護した空白を、パス リストの分割前に符号化する。
 # 保護のない空白は make が読み込んだ時点で区切りと区別できないため、検出できない。
 _makefw_encode_escaped_spaces = $(subst \$(_makefw_space),__MAKEFW_SPACE__,$(1))
@@ -48,6 +71,18 @@ _makefw_path_relative_from = $(if $(call _makefw_path_same_head,$(1),$(2)),$(cal
 _makefw_path_relative_abs = $(call _makefw_path_relative_from,$(subst /, ,$(call _makefw_encode_path,$(CURDIR))),$(subst /, ,$(1)),$(1))
 _makefw_path_in_workspace = $(or $(if $(WORKSPACE_DIR),,1),$(filter $(call _makefw_encode_path,$(WORKSPACE_DIR))/%,$(1)/))
 _makefw_path_relative_in_workspace = $(if $(call _makefw_path_in_workspace,$(1)),$(call _makefw_path_relative_abs,$(1)),$(1))
+
+# Windows で、ワークスペースのパスが空白を含まない場合は、ビルドのパス (INCDIR、SYSTEM_INCDIR、
+# LIBSDIR、TEST_SRCS、ADD_SRCS、テストの include_override) のワークスペース内のパスも、
+# . と .. を畳んだ絶対パスのまま渡す。
+# 長いパスを宣言していないプロセス (make.exe、cl.exe、link.exe) は、相対パスを作業ディレクトリと
+# 連結した、.. を畳む前の長さが 260 文字以上になると、ファイルを開けない。
+# 畳んだ絶対パスの長さは、連結した長さを上回らない。
+# 空白を含むワークスペースでは、make の単語の区切りと区別するため相対パスのままとする。
+# see: https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation
+_makefw_path_keep_absolute = $(and $(PLATFORM_WINDOWS),$(if $(findstring __MAKEFW_SPACE__,$(call _makefw_encode_path,$(WORKSPACE_DIR))),,1))
+# 符号化済みの絶対パスを、ビルドのパスの形にする。$(2) が空でなければビルドのパスとして扱う。
+_makefw_path_build_form = $(if $(and $(2),$(_makefw_path_keep_absolute)),$(1),$(call _makefw_path_relative_in_workspace,$(1)))
 _makefw_path_is_absolute = $(or $(filter /%,$(1)),$(findstring :/,$(1)))
 
 # 符号化済みの絶対パスの . と .. を、make の関数だけで字句的に畳む。
@@ -80,6 +115,8 @@ _makefw_path_without_space = $(if $(findstring __MAKEFW_SPACE__,$(1)),$(if $(PLA
 
 # Windows で MSYS 形式 (/d/...) が明示された場合だけ、cygpath を使う補助スクリプトへ委ねる。
 # $(1): 符号化済みのパス 1 つ、$(2): エラー表示用の変数名 (省略可)
-_makefw_normalize_encoded_path = $(call _makefw_path_without_space,$(if $(and $(PLATFORM_WINDOWS),$(filter /%,$(1))),$(call _makefw_encode_path,$(shell bash "$(MAKEFW_NORMALIZE_PATHS)" --relative "$(call _makefw_decode_path,$(1))")),$(call _makefw_path_relative_in_workspace,$(call _makefw_path_encoded_abspath,$(subst \,/,$(1))))),$(2))
+# $(3): 空でなければビルドのパス (_makefw_path_build_form) として扱う (省略可)
+_makefw_normalize_encoded_path = $(call _makefw_path_without_space,$(if $(and $(PLATFORM_WINDOWS),$(filter /%,$(1))),$(call _makefw_encode_path,$(shell bash "$(MAKEFW_NORMALIZE_PATHS)" $(if $(and $(3),$(_makefw_path_keep_absolute)),,--relative) "$(call _makefw_decode_path,$(1))")),$(call _makefw_path_build_form,$(call _makefw_path_encoded_abspath,$(subst \,/,$(1))),$(3))),$(2))
 # $(1): 単一のパス (空白は保護の有無を問わない)、$(2): エラー表示用の変数名 (省略可)
-_makefw_normalize_path = $(call _makefw_decode_path,$(call _makefw_normalize_encoded_path,$(call _makefw_encode_path,$(call _makefw_unescape_path,$(strip $(1)))),$(2)))
+# $(3): 空でなければビルドのパスとして扱う (省略可)
+_makefw_normalize_path = $(call _makefw_decode_path,$(call _makefw_normalize_encoded_path,$(call _makefw_encode_path,$(call _makefw_unescape_path,$(strip $(1)))),$(2),$(3)))

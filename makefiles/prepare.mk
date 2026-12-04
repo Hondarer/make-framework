@@ -579,28 +579,31 @@ endif # _MYAPP_IS_VALID
 # 従来の makepart.mk の $(MYAPP_DIR)/... などの記法を維持する。
 MAKEFW_NORMALIZE_PATHS := $(MAKEFW_HOME)/bin_internal/normalize_paths.sh
 # \ で保護された空白も符号化してから分割する。$(2) はエラー表示用の変数名。
-_makefw_normalize_paths = $(foreach path,$(call _makefw_pack_path_roots,$(call _makefw_encode_escaped_spaces,$(1))),$(call _makefw_decode_path,$(call _makefw_normalize_encoded_path,$(path),$(2))))
+# $(3) が空でなければビルドのパスとして扱う (_path_functions.mk の _makefw_path_build_form)。
+_makefw_normalize_paths = $(foreach path,$(call _makefw_pack_path_roots,$(call _makefw_encode_escaped_spaces,$(1))),$(call _makefw_decode_path,$(call _makefw_normalize_encoded_path,$(path),$(2),$(3))))
 
-# ビルド グラフやコマンドのパス リストは相対パスで保持する。
-# 出力先は単一パスなので、空白を含む値全体を 1 つのパスとして扱う。
+# ビルド グラフやコマンドのパス リストは、ワークスペース内を相対パスで保持する。
+# ただし、Windows で、ワークスペースのパスが空白を含まない場合は、INCDIR、SYSTEM_INCDIR、LIBSDIR、
+# TEST_SRCS、ADD_SRCS を、畳んだ絶対パスで保持する。長いパスの上限 (作業ディレクトリと連結した長さ) を避けるため。
+# 出力先は単一パスなので、空白を含む値全体を 1 つのパスとして扱う。出力先は相対パスのままとする。
 ifneq ($(INCDIR),)
-    INCDIR := $(sort $(call _makefw_normalize_paths,$(INCDIR),INCDIR))
+    INCDIR := $(sort $(call _makefw_normalize_paths,$(INCDIR),INCDIR,build))
 endif
 ifneq ($(SYSTEM_INCDIR),)
-    SYSTEM_INCDIR := $(sort $(call _makefw_normalize_paths,$(SYSTEM_INCDIR),SYSTEM_INCDIR))
+    SYSTEM_INCDIR := $(sort $(call _makefw_normalize_paths,$(SYSTEM_INCDIR),SYSTEM_INCDIR,build))
     INCDIR := $(filter-out $(SYSTEM_INCDIR),$(INCDIR))
 endif
 ifneq ($(LIBSDIR),)
-    LIBSDIR := $(sort $(call _makefw_normalize_paths,$(LIBSDIR),LIBSDIR))
+    LIBSDIR := $(sort $(call _makefw_normalize_paths,$(LIBSDIR),LIBSDIR,build))
 endif
 ifneq ($(OUTPUT_DIR),)
     OUTPUT_DIR := $(call _makefw_normalize_path,$(OUTPUT_DIR),OUTPUT_DIR)
 endif
 ifneq ($(TEST_SRCS),)
-    TEST_SRCS := $(call _makefw_normalize_paths,$(TEST_SRCS),TEST_SRCS)
+    TEST_SRCS := $(call _makefw_normalize_paths,$(TEST_SRCS),TEST_SRCS,build)
 endif
 ifneq ($(ADD_SRCS),)
-    ADD_SRCS := $(call _makefw_normalize_paths,$(ADD_SRCS),ADD_SRCS)
+    ADD_SRCS := $(call _makefw_normalize_paths,$(ADD_SRCS),ADD_SRCS,build)
 endif
 
 ifdef PLATFORM_LINUX

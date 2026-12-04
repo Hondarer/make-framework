@@ -1,4 +1,4 @@
-#!/usr/bin/env pwsh
+﻿#!/usr/bin/env pwsh
 # Windows ネイティブ ツールの出力を UTF-8 に正規化して流す
 
 param(

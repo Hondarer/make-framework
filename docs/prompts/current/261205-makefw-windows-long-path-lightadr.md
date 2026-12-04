@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-05 02:25:00 JST
+最終更新日時: 2026-12-05 08:10:00 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53QawnvdanraeLsNLWw
 稼働 OS: Linux (WSL)
 上流文書: `261205-makefw-windows-long-path-overview.md` (全体管理文書)、`261205-makefw-windows-long-path-discussion.md` (検討用 Markdown)。いずれも削除されている場合があります。
@@ -20,8 +20,8 @@
 | 決定 ID | 題名 | 最終更新日 | 源泉 |
 | --- | --- | --- | --- |
 | [LADR-001](#ladr-001-案件の開始と対象) | 案件の開始と対象 | 2026-12-05 | 対話での指示 (2026-12-05) |
-| [LADR-002](#ladr-002-対策の範囲とパスの渡し方) | 対策の範囲とパスの渡し方 | 2026-12-05 | [Q-001](261205-makefw-windows-long-path-discussion.md#q-001-長いパスへの対策の範囲)、[Q-003](261205-makefw-windows-long-path-discussion.md#q-003-空白を含むワークスペースの扱い) |
-| [LADR-003](#ladr-003-保証するルートの長さ) | 保証するルートの長さ | 2026-12-05 | [Q-004](261205-makefw-windows-long-path-discussion.md#q-004-保証するワークスペースのルートの長さ) |
+| [LADR-002](#ladr-002-対策の範囲とパスの渡し方) | 対策の範囲とパスの渡し方 | 2026-12-05 | [Q-010](261205-makefw-windows-long-path-discussion.md#q-010-include_override-の渡し方)、[Q-001](261205-makefw-windows-long-path-discussion.md#q-001-長いパスへの対策の範囲)、[Q-003](261205-makefw-windows-long-path-discussion.md#q-003-空白を含むワークスペースの扱い) |
+| [LADR-003](#ladr-003-保証するルートの長さ) | 保証するルートの長さ | 2026-12-05 | [Q-011](261205-makefw-windows-long-path-discussion.md#q-011-上限の検査での-obj-の数え方)、[Q-004](261205-makefw-windows-long-path-discussion.md#q-004-保証するワークスペースのルートの長さ) |
 | [LADR-004](#ladr-004-testfw-の試験のファイル名) | testfw の試験のファイル名 | 2026-12-05 | [Q-002](261205-makefw-windows-long-path-discussion.md#q-002-testfw-の試験のファイル名を短くするか) |
 | [LADR-005](#ladr-005-束ねる小項目) | 束ねる小項目 | 2026-12-05 | [Q-005](261205-makefw-windows-long-path-discussion.md#q-005-bom-のない-ps1-を束ねるか)、[Q-006](261205-makefw-windows-long-path-discussion.md#q-006-libsrc-と-src-の順序の直し方)、[Q-007](261205-makefw-windows-long-path-discussion.md#q-007-msvc-のコマンド行の問題を束ねるか) |
 | [LADR-006](#ladr-006-検証の範囲と-ci) | 検証の範囲と CI | 2026-12-05 | [Q-008](261205-makefw-windows-long-path-discussion.md#q-008-windows-での長いルートの検証の範囲)、[Q-009](261205-makefw-windows-long-path-discussion.md#q-009-案件-b-と-ci-を共有するか) |
@@ -66,7 +66,7 @@ Windows の MAX_PATH の制約に対し、makefw でどこまで対策するか�
 
 ### 決定
 
-Windows で、ワークスペースのパスが空白を含まない場合、INCDIR、SYSTEM_INCDIR、LIBSDIR、TEST_SRCS、ADD_SRCS を、`..` を畳んだ絶対パスで渡します (E)。通るルートの長さの上限を計算する検査 (F) と、E の後も 260 文字以上になるソースを止める検査 (C) を加えます。空白を含む場合は相対パスのままとし、制約を `framework/makefw/docs/` に記載します。
+Windows で、ワークスペースのパスが空白を含まない場合、INCDIR、SYSTEM_INCDIR、LIBSDIR、TEST_SRCS、ADD_SRCS を、`..` を畳んだ絶対パスで渡します (E)。通るルートの長さの上限を計算する検査 (F) と、E の後も 260 文字以上になるソースを止める検査 (C) を加えます。空白を含む場合は相対パスのままとし、制約を `framework/makefw/docs/` に記載します。 テストの include_override のディレクトリ (`TESTFW_INCLUDE_OVERRIDE`、`MYAPP_INCLUDE_OVERRIDE`) も、同じ条件で畳んだ絶対パスで渡します。
 
 ### 経緯
 
@@ -74,6 +74,7 @@ Windows で、ワークスペースのパスが空白を含まない場合、INC
 | --- | --- | --- | --- | --- |
 | 2026-12-05 02:13 | [Q-001](261205-makefw-windows-long-path-discussion.md#q-001-長いパスへの対策の範囲) | A: E、F、C の 3 つを行う | なし | 新規に決定 |
 | 2026-12-05 02:13 | [Q-003](261205-makefw-windows-long-path-discussion.md#q-003-空白を含むワークスペースの扱い) | A: 相対パスのままとし、制約を文書に記載する | なし | 新規に決定 |
+| 2026-12-05 08:07 | [Q-010](261205-makefw-windows-long-path-discussion.md#q-010-include_override-の渡し方) | A: 畳んだ絶対パスで渡す | なし | 決定を補足 |
 
 ## LADR-003 保証するルートの長さ
 
@@ -90,13 +91,14 @@ F の検査で保証する Windows のワークスペースのルートの長さ
 
 ### 決定
 
-保証するワークスペースのルートの長さは 100 文字です。
+保証するワークスペースのルートの長さは 100 文字です。 F の検査は、`obj/` の配下の成果物に、Windows のランタイム別の階層の 4 文字と、拡張子の差の 2 文字を加えて数えます。
 
 ### 経緯
 
 | 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
 | --- | --- | --- | --- | --- |
 | 2026-12-05 02:13 | [Q-004](261205-makefw-windows-long-path-discussion.md#q-004-保証するワークスペースのルートの長さ) | A: 100 文字 | なし | 新規に決定 |
+| 2026-12-05 08:07 | [Q-011](261205-makefw-windows-long-path-discussion.md#q-011-上限の検査での-obj-の数え方) | A: ランタイム別の階層の 4 文字も加える | なし | 決定を補足 |
 
 ## LADR-004 testfw の試験のファイル名
 

@@ -1,10 +1,10 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 最終仕様 (design)
-最終更新日時: 2026-12-05 02:22:00 JST
+最終更新日時: 2026-12-05 08:10:00 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53QawnvdanraeLsNLWw
 稼働 OS: Linux (WSL)
-上流文書: `261205-makefw-windows-long-path-overview.md` (全体管理文書)、`261205-makefw-windows-long-path-discussion.md` (検討用 Markdown、合意版 2)、`261205-makefw-windows-long-path-lightadr.md` (簡易 ADR)。いずれも削除されている場合があります。
+上流文書: `261205-makefw-windows-long-path-overview.md` (全体管理文書)、`261205-makefw-windows-long-path-discussion.md` (検討用 Markdown、合意版 4)、`261205-makefw-windows-long-path-lightadr.md` (簡易 ADR)。いずれも削除されている場合があります。
 下流文書: `261205-makefw-windows-long-path-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
 再開手順: このファイルを開いたエージェントは、作業の前に agree-before-implement スキルを読み込んでください。上流文書の全体管理文書が存在する場合は、その作業 WBS の `← **CURRENT**` の項目から再開します。この文書は確定した最終仕様です。変更が必要な場合は、検討用 Markdown を改版してから更新してください。
 -->
@@ -41,10 +41,11 @@ Windows で、ワークスペースを深い場所 (ルートが 100 文字ま�
 ### パスの渡し方 (E)
 
 - Windows で、ワークスペースのパスが空白を含まない場合、INCDIR、SYSTEM_INCDIR、LIBSDIR、TEST_SRCS、ADD_SRCS のワークスペース内のパスを、`..` と `.` を字句的に畳んだ絶対パス (`D:/...` の形) で保持し、make と MSVC へ渡します。
+- テストのコンパイルで最優先に探す include_override のディレクトリ (`makesrc_c_cpp.mk` の `TESTFW_INCLUDE_OVERRIDE` と `MYAPP_INCLUDE_OVERRIDE`) も、同じ条件で畳んだ絶対パスで渡します。
 - ワークスペースのパスが空白を含む場合は、現行どおり CURDIR からの相対パスとします。この場合、長いパスの上限は広がりません。
 - Linux の動作は変えません (相対パスのまま)。
 - ワークスペースの外のパスは、現行どおり絶対パスのままです。
-- 上記 5 つ以外のパス (OUTPUT_DIR、`obj/` の配下など) は変えません。長いルートでの検証で上限に当たる箇所が見つかった場合は、作業を止めて報告します。
+- 上記以外のパス (OUTPUT_DIR、`obj/` の配下など) は変えません。長いルートでの検証で上限に当たる箇所が見つかった場合は、作業を止めて報告します。
 - 相対パスを前提とする既存の処理 (ADD_SRCS の引き込み、PCH の共有、`.warn` やログの表示、clean の対象の列挙など) は、絶対パスでも同じ結果になるよう対応させます。
 
 ### 上限の検査 (F)
@@ -52,7 +53,7 @@ Windows で、ワークスペースを深い場所 (ルートが 100 文字ま�
 - 保証するワークスペースのルートの長さは 100 文字です (`\` を除く)。
 - 検査は、ビルドの後の作業ツリーにある、ビルドが開くファイルのワークスペースからの相対パスの最大長を求めます。対象は次のとおりです。
     - C/C++ のソースとヘッダー (`.c`、`.cc`、`.cpp`、`.h`、`.hpp`)。Git の管理外の展開ソースと、テストへ引き込んだ複製を含みます。
-    - `obj/` の配下の成果物。Linux の `.o` は、Windows の `.obj` として 2 文字を加えて数えます。
+    - `obj/` の配下の成果物。Windows の OBJDIR はランタイム別の階層 (`obj/md`、`obj/mdd` など) を持つため、4 文字を加えます。さらに、Linux の `.o` は Windows の `.obj` として 2 文字を加えて数えます。
 - 条件は「100 + 1 + 最大長 ≤ 259」です。満たさない場合は、該当するパスと長さ、通るルートの長さの上限を示して失敗します。
 - 検査スクリプトはワークスペースのルートと保証の長さを引数に取る汎用のもので、特定の app を前提にしません。
 - CI の Linux のジョブで、ビルドの後に実行します。

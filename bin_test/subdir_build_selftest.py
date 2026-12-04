@@ -9,6 +9,7 @@
 - オブジェクトが存在しない時間を広げても、親の make がサブディレクトリの make の完了を
   待ってからオブジェクトを確認し、失敗しないこと。
 - サブディレクトリのソースの更新、削除、復元の後に、成果物が再リンクされること。
+- SUBDIRS が未指定なら src が libsrc の完了後に処理され、明示した SUBDIRS は宣言順のままであること。
 """
 
 import os
@@ -192,12 +193,41 @@ def check_no_race(root):
     print("PASS: サブディレクトリのソースの更新後の make test が、再コンパイル中のオブジェクトと競合しない")
 
 
+def check_libsrc_before_src(root):
+    """SUBDIRS が未指定なら src は libsrc の完了後に処理され、明示した SUBDIRS は宣言順のままであること。"""
+    fixture = Fixture(root, "order", pch=False)
+    middle = fixture.root / "test" / "middle"
+    for name in ("libsrc", "src", "other"):
+        directory = middle / name
+        directory.mkdir(parents=True)
+        # libsrc だけが長く待つ。順序がなければ、並列の src が先に完了する。
+        delay = "sleep 1.5; " if name == "libsrc" else ""
+        (directory / "makefile").write_text(
+            f".PHONY: default build\ndefault build:\n\t@{delay}echo {name} >> ../order.txt\n", encoding="utf-8")
+    (middle / "makefile").write_text("include $(MAKEFW_HOME)/makefiles/__template.mk\n", encoding="utf-8")
+    log = middle / "order.txt"
+    fixture.make("build", directory=middle)
+    order = log.read_text(encoding="utf-8").split()
+    assert sorted(order) == ["libsrc", "other", "src"], order
+    assert order.index("libsrc") < order.index("src"), f"src が libsrc より先に処理されました: {order}"
+    # そのほかの兄弟は待たせない (libsrc の待ちの間に完了する)。
+    assert order.index("other") < order.index("libsrc"), f"libsrc と無関係な兄弟が待たされました: {order}"
+    # SUBDIRS を明示した場合は、宣言の順 (src、libsrc) に直列化する。
+    log.unlink()
+    (middle / "makelocal.mk").write_text("SUBDIRS := src/ libsrc/\n", encoding="utf-8")
+    fixture.make("build", directory=middle)
+    order = log.read_text(encoding="utf-8").split()
+    assert order == ["src", "libsrc"], f"明示した SUBDIRS の宣言順が守られません: {order}"
+    print("PASS: SUBDIRS が未指定なら libsrc の完了後に src を処理し、明示した SUBDIRS は宣言順のままである")
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="makefw-subdir-selftest-") as temporary:
         root = Path(temporary)
         check_pch_and_traversal(root)
         check_artifact_updates(root)
         check_no_race(root)
+        check_libsrc_before_src(root)
         warnings = [str(path) for path in root.rglob("*.warn") if path.stat().st_size]
         assert not warnings, f"警告ファイル: {warnings}"
     print("サブディレクトリを持つライブラリのビルドの検証に成功しました。")
