@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-05 08:40:00 JST
+最終更新日時: 2026-12-05 10:59:42 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53QawnvdanraeLsNLWw
 稼働 OS: Linux (WSL)
 上流文書: 対策元の残課題一覧は次の 2 つです。`../../../../../app/general/docs/prompts/current/261130-consumable-backlog-items-phase2-backlog.md` (BL-007、BL-008、BL-009)、`../../../../../app/porter/docs/prompts/current/261203-past-backlog-inventory-backlog.md` (BL-006)。削除されている場合があります。
@@ -19,7 +19,7 @@
 
 検討 ID: 261205-makefw-windows-long-path
 
-検討用 Markdown の版: 4
+検討用 Markdown の版: 5
 
 状態: 作業中
 
@@ -41,7 +41,7 @@
     - ✅ 3.1. `261205-makefw-windows-long-path-design.md` の作成 (対策元 backlog の状態を「対応中」へ更新)
     - ✅ 3.2. 最終仕様における受入条件と整合性の確認
     - ✅ 3.3. 最終仕様の承認の受付 (第 2 ゲート。2026-12-05 02:27 に承認)
-- 🔄 4. 承認された最終仕様に従った作業の実施 (Linux の実装はサブエージェント A1 と A2 が並行し、統括がレビューする。Windows の検証は Windows 側のセッションが担当)
+- 🚫 4. 承認された最終仕様に従った作業の実施 (Linux の実装はサブエージェント A1 と A2 が並行し、統括がレビューする。Windows の検証は Windows 側のセッションが担当)
     - ✅ 4.1. [A1] 着手前の調査: 相対パスを前提とする処理の洗い出し (修正は testfw の `compute_test_signature.sh` の 1 か所)。CI のランナーの make.exe のマニフェストは Windows の検証で確かめる
     - ✅ 4.2. [A1] E: `_path_functions.mk`、`prepare.mk` で 5 つの変数を畳んだ絶対パスで渡す (Windows、空白なし)
     - ✅ 4.3. [A1] C: TEST_SRCS と ADD_SRCS の 260 文字以上のソースの停止
@@ -54,7 +54,7 @@
     - ✅ 4.10. [A2] `.github/workflows/ci.yml` の Linux のジョブへの F と BOM の検査の追加
     - ✅ 4.10a. [A1] Q-010 と Q-011 の反映 (include_override の 2 か所、F の obj の数え方)
     - ✅ 4.11. Linux の局所検証 (makefw と testfw の bin_test、app/general の bin_test、影響する app のビルド) と統括のレビュー (makefw の bin_test 8 グループ、testfw の bin_test 133 件、app/general の bin_test 174 件、F の検査 (最大長 155 文字、上限 103 文字)、process-orchestration-sample のテストが成功)
-    - 🔄 4.12. Windows の検証 (100 文字のルートで makefw と testfw の bin_test、全 app のビルド、TEMP 81 文字以上の testfw の試験) ← **CURRENT**
+    - 🚫 4.12. Windows の検証 (100 文字のルートで makefw と testfw の bin_test、全 app のビルド、TEMP 81 文字以上の testfw の試験)。停止理由: 長いルートの全 app のビルドで、Windows のリンクのレシピが sh の上限を超えた。対処の [Q-012](261205-makefw-windows-long-path-discussion.md#q-012-windows-のリンクのレシピの長さの上限への対処) の回答待ち。makefw、testfw、app/general の bin_test は成功 (試験の不備 1 件を修正済み。シンボリック リンクの既知のスキップを除く) ← **CURRENT**
     - ⏸️ 4.13. コミット、push、CI の確認 (案件 261205-blank-line-migration と共有の 1 回)
     - ⏸️ 4.14. 受入条件への適合確認
     - ⏸️ 4.15. 簡易 ADR の最終確認
@@ -99,6 +99,7 @@
 | [Q-009](261205-makefw-windows-long-path-discussion.md#q-009-案件-b-と-ci-を共有するか) | 案件 B と CI を共有するか | 解決済み | 案件 B (`app/general/docs/prompts/current/261205-blank-line-migration-overview.md`) | LADR-006 |
 | [Q-010](261205-makefw-windows-long-path-discussion.md#q-010-include_override-の渡し方) | include_override の渡し方 | 解決済み | Q-001、Q-004 | LADR-002 |
 | [Q-011](261205-makefw-windows-long-path-discussion.md#q-011-上限の検査での-obj-の数え方) | 上限の検査での obj の数え方 | 解決済み | Q-004 | LADR-003 |
+| [Q-012](261205-makefw-windows-long-path-discussion.md#q-012-windows-のリンクのレシピの長さの上限への対処) | Windows のリンクのレシピの長さの上限への対処 | 未回答 | Q-004 | 未反映 |
 
 ## 対象成果物と合意版
 
@@ -123,6 +124,7 @@
 | 2026-12-05 07:55 | 作業の中断と追加の Q | 実装の担当 A1 の報告で、仕様の 5 つの変数に入らない include_override が 100 文字のルートで上限に当たること、F の obj の数え方が Windows の深さより短いことが判明。Q-010、Q-011 を追加し、WBS 4.11 をブロック中にした |
 | 2026-12-05 08:10 | 追加の Q の回答と最終仕様の改版 | Q-010 A (include_override も畳んだ絶対パス)、Q-011 A (obj にランタイム別の階層の 4 文字を加える) を記録し、最終仕様の「パスの渡し方」と「上限の検査」を改めた。回答はユーザーが選択した推奨案で、合意済みの方針の範囲内のため、第 2 ゲートの承認を改めて求めずに作業を再開した |
 | 2026-12-05 08:40 | Linux の検証の完了とコミット | A1 が Q-010、Q-011 を反映し、Linux の検証がすべて成功。統括のレビューの後、gtest、testfw、makefw、ルートへコミットして push ([skip ci])。Windows 側のセッションへ検証を依頼 |
+| 2026-12-05 10:59 | Windows の検証で上限を検出 | Windows 側のセッションの長いルート (100 文字) の検証で、makefw の bin_test の試験の不備 1 件 (Windows で 260 文字以上のソースを作れない試験。修正して makefw 1056333 で push) と、全 app のビルドでのリンクのレシピの切り詰め (cplat のテストの 10 のターゲット。レシピ 8,370 文字) を検出。最終仕様に従って作業を止め、対処の Q-012 を追加し、検討用 Markdown を版 5 にした |
 
 ## 反映と検証の記録
 
