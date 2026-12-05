@@ -58,16 +58,19 @@ def fake_msvc(args):
         else:
             sys.stdout.write(sys.stdin.read())
         return
+    # link.exe と lib.exe と同じく、応答ファイル (@<ファイル>) の中の引数を展開する。
+    expanded = []
+    for arg in args:
+        if arg.startswith("@"):
+            expanded.extend(Path(arg[1:]).read_text(encoding="utf-8").split())
+        else:
+            expanded.append(arg)
+    args = expanded
     output = Path(next(arg[5:] for arg in args if arg.startswith("/OUT:")))
     if os.environ.get("MAKEFW_SELFTEST_FAIL_LINK") == "1":
         output.write_bytes(b"partial output")
         sys.exit(1)
-    objects = []
-    for arg in args:
-        if arg.startswith("@"):
-            objects.extend(Path(arg[1:]).read_text(encoding="utf-8").split())
-        elif arg.endswith(".res"):
-            objects.append(arg)
+    objects = [arg for arg in args if not arg.startswith("/") and arg.endswith((".obj", ".o", ".res"))]
     if output.suffix == ".lib":
         # lib.exe creates a library from its supplied inputs.
         output.unlink(missing_ok=True)

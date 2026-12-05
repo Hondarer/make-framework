@@ -508,22 +508,17 @@ $(OUTPUT_DIR)/$(TARGET): $(MAKEFW_ARTIFACT_DEPS) $(MAKEFW_ARTIFACT_OBJS) $(LINK_
 				exit $$_rc
     else ifdef PLATFORM_WINDOWS
 $(OUTPUT_DIR)/$(TARGET): $(MAKEFW_ARTIFACT_DEPS) $(MAKEFW_ARTIFACT_MSVC_COMPILE) $(LINK_INPUTS) $(LIBSFILES) | $(OUTPUT_DIR) $(OBJDIR)
-				@$(_MAKEFW_OBJLIST_WINDOWS); \
-				if [ ! -s "$$objs_file" ] && [ -z "$(strip $(filter-out $(_IDENT_MANIFEST_OBJ),$(MAKEFW_EXTRA_OBJS)) $(LINK_INPUTS))" ]; then \
+				@$(call _makefw_write_link_args,$(LDFLAGS) /PDB:$(patsubst %.exe,%.pdb,$@) /ILK:$(OBJDIR)/$(patsubst %.exe,%.ilk,$@) /OUT:$@,$(MAKEFW_EXTRA_OBJS) $(LINK_INPUTS) $(LIBS),$(MAKEFW_EXTRA_OBJS) $(LINK_INPUTS) $(LIBSFILES),$(basename $(notdir $(LD))) $(LDFLAGS) /PDB:$(call _relpath,$(patsubst %.exe,%.pdb,$@)) /ILK:$(OBJDIR)/$(patsubst %.exe,%.ilk,$@) /OUT:$(call _relpath,$@),$(LIBS))$(_MAKEFW_OBJLIST_WINDOWS); \
+				if [ ! -s "$$objs_file" ] && [ -z "$(if $(strip $(filter-out $(_IDENT_MANIFEST_OBJ),$(MAKEFW_EXTRA_OBJS)) $(LINK_INPUTS)),1)" ]; then \
 					$(_MAKEFW_REMOVE_EMPTY_ARTIFACT); \
 				else \
-				if [ "$$rebuild" = 0 ]; then \
-					for dep in $(MAKEFW_EXTRA_OBJS) $(LINK_INPUTS) $(LIBSFILES); do \
-						if [ "$$dep" -nt "$@" ]; then rebuild=1; break; fi; \
-					done; \
-				fi; \
+				$(_MAKEFW_LINK_ARGS_CHECK_DEPS); \
 				if [ "$$rebuild" = 1 ]; then \
 					rsp_file="$(OBJDIR)/link_$$.rsp"; \
-					cp "$$objs_file" "$$rsp_file"; \
-					printf '%s\n' $(MAKEFW_EXTRA_OBJS) >> "$$rsp_file"; \
-					printf '%s\n' $(LINK_INPUTS) >> "$$rsp_file"; \
-					echo "$(strip $(basename $(notdir $(LD))) $(LDFLAGS) /PDB:$(call _relpath,$(patsubst %.exe,%.pdb,$@)) /ILK:$(OBJDIR)/$(patsubst %.exe,%.ilk,$@) /OUT:$(call _relpath,$@) @$(call _relpath,$(OBJDIR))/link_$$.rsp $(LIBS))" | $(MAKEFW_POWERSHELL_COMMAND) -File "$(MAKEFW_HOME)/bin_internal/msvc_format_cmd.ps1"; \
-					set -o pipefail; MSYS_NO_PATHCONV=1 "$(LD)" $(LDFLAGS) /PDB:$(patsubst %.exe,%.pdb,$@) /ILK:$(OBJDIR)/$(patsubst %.exe,%.ilk,$@) /OUT:$@ @$$rsp_file $(LIBS) 2>&1 | $(MAKEFW_POWERSHELL_COMMAND) -File "$(MAKEFW_HOME)/bin_internal/msvc_link_filter.ps1" | $(CAPTURE_WARNINGS) $(OUTPUT_DIR)/$(TARGET).warn; \
+					$(call _MAKEFW_LINK_ARGS_RSP,"$$rsp_file"); \
+					$(call _MAKEFW_LINK_ARGS_SHOWN,$(call _relpath,$(OBJDIR))/link_$$.rsp); \
+					printf '%s\n' "$$makefw_link_shown" | $(MAKEFW_POWERSHELL_COMMAND) -File "$(MAKEFW_HOME)/bin_internal/msvc_format_cmd.ps1"; \
+					set -o pipefail; MSYS_NO_PATHCONV=1 "$(LD)" @$$rsp_file 2>&1 | $(MAKEFW_POWERSHELL_COMMAND) -File "$(MAKEFW_HOME)/bin_internal/msvc_link_filter.ps1" | $(CAPTURE_WARNINGS) $(OUTPUT_DIR)/$(TARGET).warn; \
 					_rc=$$?; \
 					$(_MAKEFW_SAVE_LINK_OBJECTS); \
 					$(_MAKEFW_RECORD_BUILD_INPUT); \
