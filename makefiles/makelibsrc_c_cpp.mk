@@ -363,7 +363,7 @@ $(OUTPUT_DIR)/$(TARGET): $(MAKEFW_ARTIFACT_DEPS) $(MAKEFW_ARTIFACT_OBJS) $(STATI
                 _DLL_SIDE_CHECK += || [ ! -f "$(OUTPUT_DIR)/$(patsubst %.dll,%.pdb,$(TARGET))" ]
             endif
 $(OUTPUT_DIR)/$(TARGET): $(MAKEFW_ARTIFACT_DEPS) $(MAKEFW_ARTIFACT_MSVC_COMPILE) $(STATIC_LIBS) $(LINK_INPUTS) | $(OUTPUT_DIR) $(OBJDIR)
-				@$(call _makefw_write_link_args,/DLL /OUT:$@,$(MAKEFW_EXTRA_OBJS) $(LINK_INPUTS) $(STATIC_LIBS) $(DYNAMIC_LIBS) $(LDFLAGS),$(MAKEFW_EXTRA_OBJS) $(STATIC_LIBS) $(LINK_INPUTS),$(basename $(notdir $(LD))) /DLL /OUT:$(call _relpath,$@),$(LINK_INPUTS) $(STATIC_LIBS) $(DYNAMIC_LIBS) $(LDFLAGS))$(_MAKEFW_OBJLIST_WINDOWS); \
+				@$(call _makefw_write_link_args,/DLL /OUT:$@,$(MAKEFW_EXTRA_OBJS) $(LINK_INPUTS) $(STATIC_LIBS) $(DYNAMIC_LIBS) $(LDFLAGS),$(MAKEFW_EXTRA_OBJS) $(STATIC_LIBS) $(LINK_INPUTS),$(basename $(notdir $(LD))),)$(_MAKEFW_OBJLIST_WINDOWS); \
 				if [ ! -s "$$objs_file" ] && [ -z "$(if $(strip $(filter-out $(_IDENT_MANIFEST_OBJ),$(MAKEFW_EXTRA_OBJS)) $(STATIC_LIBS) $(LINK_INPUTS) $(DYNAMIC_LIBS)),1)" ]; then \
 					$(_MAKEFW_REMOVE_EMPTY_ARTIFACT); \
 				else \
@@ -470,7 +470,7 @@ $(OUTPUT_DIR)/$(TARGET_STATIC): $(MAKEFW_ARTIFACT_DEPS) $(MAKEFW_ARTIFACT_MSVC_C
 				exit $$_rc
 # DLL: static lib 完成後にリンク
 $(OUTPUT_DIR)/$(TARGET): $(MAKEFW_ARTIFACT_DEPS) $(OUTPUT_DIR)/$(TARGET_STATIC) $(STATIC_LIBS) $(LINK_INPUTS) | $(OUTPUT_DIR) $(OBJDIR)
-				@$(call _makefw_write_link_args,/DLL /OUT:$@,$(MAKEFW_EXTRA_OBJS) $(LINK_INPUTS) $(STATIC_LIBS) $(DYNAMIC_LIBS) $(LDFLAGS),$(MAKEFW_EXTRA_OBJS) $(OUTPUT_DIR)/$(TARGET_STATIC) $(STATIC_LIBS) $(LINK_INPUTS),$(basename $(notdir $(LD))) /DLL /OUT:$(call _relpath,$@),$(LINK_INPUTS) $(STATIC_LIBS) $(DYNAMIC_LIBS) $(LDFLAGS))$(_MAKEFW_OBJLIST_WINDOWS); \
+				@$(call _makefw_write_link_args,/DLL /OUT:$@,$(MAKEFW_EXTRA_OBJS) $(LINK_INPUTS) $(STATIC_LIBS) $(DYNAMIC_LIBS) $(LDFLAGS),$(MAKEFW_EXTRA_OBJS) $(OUTPUT_DIR)/$(TARGET_STATIC) $(STATIC_LIBS) $(LINK_INPUTS),$(basename $(notdir $(LD))),)$(_MAKEFW_OBJLIST_WINDOWS); \
 				if [ ! -s "$$objs_file" ] && [ -z "$(if $(strip $(filter-out $(_IDENT_MANIFEST_OBJ),$(MAKEFW_EXTRA_OBJS)) $(LINK_INPUTS) $(STATIC_LIBS) $(DYNAMIC_LIBS)),1)" ]; then \
 					$(_MAKEFW_REMOVE_EMPTY_ARTIFACT); \
 				else \

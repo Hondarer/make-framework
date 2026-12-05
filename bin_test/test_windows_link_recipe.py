@@ -184,13 +184,10 @@ $(OUTPUT_DIR) $(OBJDIR):
             "/PDB:bin/sampleTest.pdb", "/ILK:obj/md/bin/sampleTest.ilk", "/OUT:bin/sampleTest.exe"]
         tail = ["obj/md/extra.obj"] + [f"library{index:02d}.lib" for index in range(LIBRARY_COUNT)]
         self.assertEqual(head + ["./obj/md/main.obj"] + tail, linked["args"])
-        # 表示は、従来の echo "..." と同じ内容 (" を除く) を 1 行で渡す。
+        # 表示には「リンカー @応答ファイル」だけを渡す。msvc_format_cmd.ps1 が応答ファイルの中身を展開して表示するため、
+        # 引数を表示にも並べると 2 重に表示される。
         shown = (leaf / "shown").read_text(encoding="utf-8")
-        expected = " ".join(["fake-link", "/NOLOGO", "/DEBUG", manifest.replace('"', "")]
-                            + ["/LIBPATH:" + d for d in libdirs]
-                            + ["/PDB:bin/sampleTest.pdb", "/ILK:obj/md/bin/sampleTest.ilk", "/OUT:bin/sampleTest.exe",
-                               "@obj/md/link_$.rsp"]
-                            + [f"library{index:02d}.lib" for index in range(LIBRARY_COUNT)])
+        expected = "fake-link @obj/md/link_$.rsp"
         self.assertEqual(expected + "\n", shown)
         # 依存の一覧はファイルに 1 行に 1 つ書き出す。
         deps = (leaf / "obj/md/sampleTest.exe.link-deps").read_text(encoding="utf-8").splitlines()
@@ -220,8 +217,7 @@ $(OUTPUT_DIR) $(OBJDIR):
                          + [flag.replace('"', "") for flag in ldflags],
                          linked["args"])
         shown = (leaf / "shown").read_text(encoding="utf-8")
-        expected = " ".join(["fake-link", "/DLL", "/OUT:bin/sample.dll", "@obj/md/link_$.rsp"] + libfiles
-                            + [flag.replace('"', "") for flag in ldflags])
+        expected = "fake-link @obj/md/link_$.rsp"
         self.assertEqual(expected + "\n", shown)
 
     def test_dry_run_writes_nothing(self):

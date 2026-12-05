@@ -508,7 +508,7 @@ $(OUTPUT_DIR)/$(TARGET): $(MAKEFW_ARTIFACT_DEPS) $(MAKEFW_ARTIFACT_OBJS) $(LINK_
 				exit $$_rc
     else ifdef PLATFORM_WINDOWS
 $(OUTPUT_DIR)/$(TARGET): $(MAKEFW_ARTIFACT_DEPS) $(MAKEFW_ARTIFACT_MSVC_COMPILE) $(LINK_INPUTS) $(LIBSFILES) | $(OUTPUT_DIR) $(OBJDIR)
-				@$(call _makefw_write_link_args,$(LDFLAGS) /PDB:$(patsubst %.exe,%.pdb,$@) /ILK:$(OBJDIR)/$(patsubst %.exe,%.ilk,$@) /OUT:$@,$(MAKEFW_EXTRA_OBJS) $(LINK_INPUTS) $(LIBS),$(MAKEFW_EXTRA_OBJS) $(LINK_INPUTS) $(LIBSFILES),$(basename $(notdir $(LD))) $(LDFLAGS) /PDB:$(call _relpath,$(patsubst %.exe,%.pdb,$@)) /ILK:$(OBJDIR)/$(patsubst %.exe,%.ilk,$@) /OUT:$(call _relpath,$@),$(LIBS))$(_MAKEFW_OBJLIST_WINDOWS); \
+				@$(call _makefw_write_link_args,$(LDFLAGS) /PDB:$(patsubst %.exe,%.pdb,$@) /ILK:$(OBJDIR)/$(patsubst %.exe,%.ilk,$@) /OUT:$@,$(MAKEFW_EXTRA_OBJS) $(LINK_INPUTS) $(LIBS),$(MAKEFW_EXTRA_OBJS) $(LINK_INPUTS) $(LIBSFILES),$(basename $(notdir $(LD))),)$(_MAKEFW_OBJLIST_WINDOWS); \
 				if [ ! -s "$$objs_file" ] && [ -z "$(if $(strip $(filter-out $(_IDENT_MANIFEST_OBJ),$(MAKEFW_EXTRA_OBJS)) $(LINK_INPUTS)),1)" ]; then \
 					$(_MAKEFW_REMOVE_EMPTY_ARTIFACT); \
 				else \

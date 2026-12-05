@@ -111,6 +111,8 @@ endef
 #   空白で行に分けると、引用符が行をまたいで link.exe が 1 つの引数として解釈しないため。
 #   .link-deps  更新の判定に使う依存 (1 行に 1 つ)
 #   .link-show  表示の前半と後半 (2 行。シェルの echo "..." と同じく " を除く)
+#   表示は msvc_format_cmd.ps1 が @応答ファイルの中身を展開するため、実行体と DLL のリンクでは前半をリンカーの名前だけ、
+#   後半を空にし、「link @応答ファイル」を渡す (引数を応答ファイルと表示の両方に書くと、表示が 2 重になる)。
 # 引数: $(1)=前の引数、$(2)=後の引数、$(3)=依存、$(4)=表示の前半、$(5)=表示の後半
 _makefw_link_args_file = $(OBJDIR)/$(notdir $@)
 _makefw_link_lines = $(subst $(_makefw_link_space),$(_makefw_link_newline),$(strip $(1)))
