@@ -1,10 +1,10 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 最終仕様 (design)
-最終更新日時: 2026-12-05 08:10:00 JST
+最終更新日時: 2026-12-05 11:05:32 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53QawnvdanraeLsNLWw
 稼働 OS: Linux (WSL)
-上流文書: `261205-makefw-windows-long-path-overview.md` (全体管理文書)、`261205-makefw-windows-long-path-discussion.md` (検討用 Markdown、合意版 4)、`261205-makefw-windows-long-path-lightadr.md` (簡易 ADR)。いずれも削除されている場合があります。
+上流文書: `261205-makefw-windows-long-path-overview.md` (全体管理文書)、`261205-makefw-windows-long-path-discussion.md` (検討用 Markdown、合意版 5)、`261205-makefw-windows-long-path-lightadr.md` (簡易 ADR)。いずれも削除されている場合があります。
 下流文書: `261205-makefw-windows-long-path-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
 再開手順: このファイルを開いたエージェントは、作業の前に agree-before-implement スキルを読み込んでください。上流文書の全体管理文書が存在する場合は、その作業 WBS の `← **CURRENT**` の項目から再開します。この文書は確定した最終仕様です。変更が必要な場合は、検討用 Markdown を改版してから更新してください。
 -->
@@ -31,7 +31,7 @@ Windows で、ワークスペースを深い場所 (ルートが 100 文字ま�
 | testfw の試験 | `framework/testfw/bin_test/test_build_input_signature.py` の `test_long_add_srcs_keeps_recipes_short` |
 | BOM | 第一者の ps1 で BOM がない 4 本、`app/general/bin/` の新しい検査スクリプト、`app/general/bin_test/` の試験、`.github/workflows/ci.yml` |
 | libsrc と src の順序 | `framework/makefw/makefiles/makemain.mk` |
-| MSVC のコマンド行の判定 | `framework/makefw/makefiles/_msvc_compile.mk` (確認だけ。必要な場合に限り修正) |
+| MSVC のコマンド行の判定 | `framework/makefw/makefiles/_msvc_compile.mk` (確認だけ。必要な場合に限り修正)、`framework/makefw/makefiles/makesrc_c_cpp.mk` と `makelibsrc_c_cpp.mk` の Windows のリンクのレシピ |
 | 正本文書 | `framework/makefw/docs/path-restrictions.md` ほか該当文書 |
 
 対象外: cplat などの製品コードが実行時に扱う長いパス。既存の app の `SUBDIRS` の記述の削除。make.exe の差し替え。
@@ -86,6 +86,7 @@ Windows で、ワークスペースを深い場所 (ルートが 100 文字ま�
 
 ### MSVC のコマンド行の判定
 
+- Windows の実行体とライブラリのリンクのレシピは、リンクの引数全体 (`$(LDFLAGS)`、出力先、オブジェクト、`$(LIBS)`) と、更新の判定に使う依存の一覧を、make の `$(file >...)` で `$(OBJDIR)` の下のファイルへ書き出し、レシピにはファイルの参照だけを残します。`make -n` のときは書き出しません (既存の `_msvc_compile.mk` と同じ扱い)。表示する内容は変えません。これにより、レシピの長さがルートの長さとライブラリの数によらず、sh へ渡せる上限 (約 8,191 文字) に収まるようにします。
 - E の後の MSVC のコンパイルのレシピの長さ (sh の `-c` へ渡る文字列) と、リスト ファイルの方式を確かめます。最も長いレシピが MSYS の切り詰め (約 8,186 文字) に達しなければ、porter 棚卸しの BL-006 を対策済みとして閉じます。達する場合は、インクルードの指定を応答ファイルで渡す修正を、この案件で行います。
 
 ## 知見の反映計画
@@ -103,7 +104,7 @@ Windows で、ワークスペースを深い場所 (ルートが 100 文字ま�
 3. Windows で、`test_long_add_srcs_keeps_recipes_short` が TEMP の 81 文字以上 (100 文字程度) で成功します。
 4. F の検査が、現在の作業ツリーで成功します。長さの条件を満たさない構成で失敗することを、試験で確かめます。
 5. C の検査が、260 文字以上になるソースでビルドを止めることを、試験で確かめます。
-6. cjson、lua、sqlite で、`make clean` の直後の `make -j4` が 1 回で成功します (Linux)。
+6. Windows で、ルートを 100 文字にした環境の全 app のビルドで、リンクのレシピが切り詰められません (受入条件 2 に含めて確かめます)。cjson、lua、sqlite で、`make clean` の直後の `make -j4` が 1 回で成功します (Linux)。
 7. BOM の検査が現在の作業ツリーで成功し、BOM のない ps1 で失敗することを試験で確かめます。
 8. CI (案件 B と共有の 1 回) の全ジョブが成功し、警告のまとめと `*-warns` に新しい警告がありません。
 9. porter 棚卸しの BL-006 の判定結果が記録されています。

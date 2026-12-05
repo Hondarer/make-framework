@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 簡易 ADR (lightadr)
-最終更新日時: 2026-12-05 08:10:00 JST
+最終更新日時: 2026-12-05 11:05:32 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53QawnvdanraeLsNLWw
 稼働 OS: Linux (WSL)
 上流文書: `261205-makefw-windows-long-path-overview.md` (全体管理文書)、`261205-makefw-windows-long-path-discussion.md` (検討用 Markdown)。いずれも削除されている場合があります。
@@ -25,6 +25,7 @@
 | [LADR-004](#ladr-004-testfw-の試験のファイル名) | testfw の試験のファイル名 | 2026-12-05 | [Q-002](261205-makefw-windows-long-path-discussion.md#q-002-testfw-の試験のファイル名を短くするか) |
 | [LADR-005](#ladr-005-束ねる小項目) | 束ねる小項目 | 2026-12-05 | [Q-005](261205-makefw-windows-long-path-discussion.md#q-005-bom-のない-ps1-を束ねるか)、[Q-006](261205-makefw-windows-long-path-discussion.md#q-006-libsrc-と-src-の順序の直し方)、[Q-007](261205-makefw-windows-long-path-discussion.md#q-007-msvc-のコマンド行の問題を束ねるか) |
 | [LADR-006](#ladr-006-検証の範囲と-ci) | 検証の範囲と CI | 2026-12-05 | [Q-008](261205-makefw-windows-long-path-discussion.md#q-008-windows-での長いルートの検証の範囲)、[Q-009](261205-makefw-windows-long-path-discussion.md#q-009-案件-b-と-ci-を共有するか) |
+| [LADR-007](#ladr-007-windows-のリンクのレシピを応答ファイルで短くする) | Windows のリンクのレシピを応答ファイルで短くする | 2026-12-05 | [Q-012](261205-makefw-windows-long-path-discussion.md#q-012-windows-のリンクのレシピの長さの上限への対処) |
 
 ## LADR-001 案件の開始と対象
 
@@ -173,3 +174,19 @@ Windows では、100 文字のルートで、makefw と testfw の bin_test、�
 | --- | --- | --- | --- | --- |
 | 2026-12-05 02:13 | [Q-008](261205-makefw-windows-long-path-discussion.md#q-008-windows-での長いルートの検証の範囲) | A: bin_test と全 app のビルドだけ | なし | 新規に決定 |
 | 2026-12-05 02:13 | [Q-009](261205-makefw-windows-long-path-discussion.md#q-009-案件-b-と-ci-を共有するか) | A: まとめて 1 回で確かめる | なし | 新規に決定 |
+
+## LADR-007 Windows のリンクのレシピを応答ファイルで短くする
+
+### 状況
+
+E (ビルドのパスを畳んだ絶対パスで渡す) の後、ルートが 100 文字のワークスペースで、Windows のリンクのレシピが 8,370 文字になり、sh へ渡す上限 (約 8,191 文字) を超えて切り詰められました。
+
+### 決定
+
+Windows の実行体とライブラリのリンクの引数全体と、更新の判定に使う依存の一覧を、make の `$(file >...)` でファイルへ書き出し、レシピを短くします。表示する内容は変えません。
+
+### 経緯
+
+| 日時 | 根拠 | 選択 | 却下した案 | 変更の種類 |
+| --- | --- | --- | --- | --- |
+| 2026-12-05 11:05 | [Q-012](261205-makefw-windows-long-path-discussion.md#q-012-windows-のリンクのレシピの長さの上限への対処) | A: 応答ファイルでレシピを短くする | B: リンクのパスだけ相対パスに戻す (260 文字の上限に再び当たる)、C: 保証の長さを下げる (合意済みの 100 文字を変える) | 新規 |
