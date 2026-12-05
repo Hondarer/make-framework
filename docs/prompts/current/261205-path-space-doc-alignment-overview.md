@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-05 08:30:55 JST
+最終更新日時: 2026-12-05 11:57:57 JST
 最終更新エージェント: claude code (Fable 5.2) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: 対策元の残課題一覧 `261205-makefw-windows-long-path-backlog.md` (BL-001)。削除されている場合があります。
@@ -34,11 +34,11 @@
 
 凡例: ⏸️ 未着手、🔄 実施中、🚫 ブロック中、⚠️ 要注意、✅ 完了。現在取り組んでいる項目の末尾に `← **CURRENT**` を付けます。
 
-- 🚫 1. 検討用 Markdown のための情報収集と質問の実施
+- 🔄 1. 検討用 Markdown のための情報収集と質問の実施
     - ✅ 1.1. 前提条件と要求事項の調査 (`docs/path-restrictions.md` と `docs/makeparts.md` の記載、`makefiles/_path_functions.mk` の実装、`bin_test/test_path_spaces.py` などの既存の試験。対策元の BL-001 を「検討中」へ更新し、継続案件の開始を記録)
     - ✅ 1.2. 課題・論点の抽出と確認項目 ([Q-001](261205-path-space-doc-alignment-discussion.md#q-001-記載を合わせる向き) から [Q-003](261205-path-space-doc-alignment-discussion.md#q-003-詳細の記載の置き場所)) の作成
-    - 🚫 1.3. Q&A ターンごとのユーザー回答の受付と記録。停止理由: [Q-001](261205-path-space-doc-alignment-discussion.md#q-001-記載を合わせる向き) から [Q-003](261205-path-space-doc-alignment-discussion.md#q-003-詳細の記載の置き場所) の回答待ち ← **CURRENT**
-    - ⏸️ 1.4. 回答に基づく前提・制約の検証、簡易 ADR への決定事項の反映、WBS の見直し、対策元の残課題一覧への合意方針の反映
+    - ✅ 1.3. Q&A ターンごとのユーザー回答の受付と記録 (2026-12-05 11:55 に保存された回答を記録。全 Q が解決済み)
+    - 🔄 1.4. 回答に基づく前提・制約の検証、簡易 ADR への決定事項の反映、WBS の見直し、対策元の残課題一覧への合意方針の反映 ← **CURRENT**
 - ⏸️ 2. 前提合意と残懸念の解消 (第 1 ゲート: 最終仕様作成への着手。案件 261205-makefw-windows-long-path の第 3 ゲートの通過後)
     - ⏸️ 2.1. 全論点に対する未解決事項および質問の解消確認 (対策元の残課題一覧の再構築の結果と、`docs/path-restrictions.md` の最新の内容の再確認を含む)
     - ⏸️ 2.2. 方針・前提条件の合意確定
@@ -95,9 +95,9 @@
 
 | Q-ID | 論点 | 状態 | 依存・関連 | 反映先の決定 |
 | --- | --- | --- | --- | --- |
-| [Q-001](261205-path-space-doc-alignment-discussion.md#q-001-記載を合わせる向き) | 記載を合わせる向き | 未回答 | なし | 未反映 |
-| [Q-002](261205-path-space-doc-alignment-discussion.md#q-002-記載の前の動作確認の範囲) | 記載の前の動作確認の範囲 | 未回答 | Q-001 | 未反映 |
-| [Q-003](261205-path-space-doc-alignment-discussion.md#q-003-詳細の記載の置き場所) | 詳細の記載の置き場所 | 未回答 | Q-001 | 未反映 |
+| [Q-001](261205-path-space-doc-alignment-discussion.md#q-001-記載を合わせる向き) | 記載を合わせる向き | 解決済み | なし | 未反映 |
+| [Q-002](261205-path-space-doc-alignment-discussion.md#q-002-記載の前の動作確認の範囲) | 記載の前の動作確認の範囲 | 解決済み | Q-001 | 未反映 |
+| [Q-003](261205-path-space-doc-alignment-discussion.md#q-003-詳細の記載の置き場所) | 詳細の記載の置き場所 | 解決済み | Q-001 | 未反映 |
 
 ## 対象成果物と合意版
 
@@ -116,6 +116,7 @@
 | 日時 (JST) | 出来事 | 内容・参照先 |
 | --- | --- | --- |
 | 2026-12-05 08:30 | 案件の開始 | 次のイテレーションに向けて、統括の指示で全体管理文書と検討用 Markdown を先行して作成。実装の着手は、いまのイテレーションの完了後で、案件 261205-makefw-windows-long-path の第 3 ゲートの通過後 |
+| 2026-12-05 11:57 | ユーザーの回答の記録 | 全 3 問とも推奨案。着手は案件 261205-makefw-windows-long-path の第 3 ゲートの後。全 Q を解決済みとして記録 |
 
 ## 反映と検証の記録
 

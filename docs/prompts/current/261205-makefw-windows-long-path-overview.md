@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-05 11:05:32 JST
+最終更新日時: 2026-12-05 11:38:42 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53QawnvdanraeLsNLWw
 稼働 OS: Linux (WSL)
 上流文書: 対策元の残課題一覧は次の 2 つです。`../../../../../app/general/docs/prompts/current/261130-consumable-backlog-items-phase2-backlog.md` (BL-007、BL-008、BL-009)、`../../../../../app/porter/docs/prompts/current/261203-past-backlog-inventory-backlog.md` (BL-006)。削除されている場合があります。
@@ -55,9 +55,9 @@
     - ✅ 4.10a. [A1] Q-010 と Q-011 の反映 (include_override の 2 か所、F の obj の数え方)
     - ✅ 4.11. Linux の局所検証 (makefw と testfw の bin_test、app/general の bin_test、影響する app のビルド) と統括のレビュー (makefw の bin_test 8 グループ、testfw の bin_test 133 件、app/general の bin_test 174 件、F の検査 (最大長 155 文字、上限 103 文字)、process-orchestration-sample のテストが成功)
     - ⚠️ 4.12. Windows の検証 (100 文字のルートで makefw と testfw の bin_test、全 app のビルド、TEMP 81 文字以上の testfw の試験) (1 回目は全 app のビルドがリンクのレシピの上限で失敗。ほかは成功)
-    - 🔄 4.12a. [A1] Q-012 の反映 (Windows のリンクのレシピの応答ファイル化) と Linux の bin_test ← **CURRENT**
-    - ⏸️ 4.12b. Windows の再検証 (長いルートの全 app のビルド)
-    - ⏸️ 4.13. コミット、push、CI の確認 (案件 261205-blank-line-migration と共有の 1 回)
+    - ✅ 4.12a. [A1] Q-012 の反映 (Windows のリンクのレシピの応答ファイル化) と Linux の bin_test (makefw 952520d。統括のレビューで、空白を含む /MANIFESTINPUT の値が行に分かれる問題を直した)
+    - 🔄 4.12b. Windows の再検証 (長いルートの全 app のビルド) (Windows 側のセッションへ依頼済み) ← **CURRENT**
+    - 🔄 4.13. コミット、push、CI の確認 (案件 261205-blank-line-migration と共有の 1 回)。CI を 2 本並行で実行中 (リンクの修正の前の d6d2e573、修正の後の 7c50e1d7)
     - ⏸️ 4.14. 受入条件への適合確認
     - ⏸️ 4.15. 簡易 ADR の最終確認
     - ⏸️ 4.16. 残課題一覧の再構築と整理、対策元 backlog の最終状態の確定
@@ -128,6 +128,7 @@
 | 2026-12-05 08:40 | Linux の検証の完了とコミット | A1 が Q-010、Q-011 を反映し、Linux の検証がすべて成功。統括のレビューの後、gtest、testfw、makefw、ルートへコミットして push ([skip ci])。Windows 側のセッションへ検証を依頼 |
 | 2026-12-05 10:59 | Windows の検証で上限を検出 | Windows 側のセッションの長いルート (100 文字) の検証で、makefw の bin_test の試験の不備 1 件 (Windows で 260 文字以上のソースを作れない試験。修正して makefw 1056333 で push) と、全 app のビルドでのリンクのレシピの切り詰め (cplat のテストの 10 のターゲット。レシピ 8,370 文字) を検出。最終仕様に従って作業を止め、対処の Q-012 を追加し、検討用 Markdown を版 5 にした |
 | 2026-12-05 11:05 | Q-012 の回答と最終仕様の改版 | Q-012 A を記録し、LADR-007 を追加、最終仕様の「MSVC のコマンド行の判定」と受入条件 6 を改めた。Windows 側のセッションの最終報告: makefw、testfw、app/general の bin_test と TEMP 100 文字の試験は成功、`obj/` の最長の相対パスは 118 文字 (見積もりの上限 158 文字の内)。全 app のビルドは、修正の後に再検証する |
+| 2026-12-05 11:38 | リンクのレシピの修正と CI | A1 が Q-012 を実装 (実行体と DLL のリンクの引数、依存、表示を $(file) で書き出す)。統括のレビューで、引数を空白で行に分けると空白を含む `/MANIFESTINPUT:"..."` が link.exe で 2 つに分かれるため、前後の引数を 1 行で書くよう直し、試験に空白を含むマニフェストのパスを加えた。makefw の bin_test 8 グループが成功。makefw 952520d、ルート 7c50e1d7 で push し、ユーザーの許可 (CI は 2 本まで並列) により、修正の前の版 (d6d2e573) と並行して CI を起動。Windows 側のセッションへ長いルートの再検証を依頼 |
 
 ## 反映と検証の記録
 

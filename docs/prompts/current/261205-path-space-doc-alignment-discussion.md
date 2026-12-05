@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 検討用 Markdown (discussion)
-最終更新日時: 2026-12-05 08:30:55 JST
+最終更新日時: 2026-12-05 11:57:57 JST
 最終更新エージェント: claude code (Fable 5.2) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: `261205-path-space-doc-alignment-overview.md` (全体管理文書)。削除されている場合があります。
@@ -19,7 +19,7 @@
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -56,13 +56,24 @@
 
 選択方式: 単一選択
 
-- [ ] A: (推奨) `docs/path-restrictions.md` を実装に合わせ、配置先の半角空白は使えると書き直す。
+- [x] A: (推奨) `docs/path-restrictions.md` を実装に合わせ、配置先の半角空白は使えると書き直す。
 - [ ] B: 配置先の半角空白は「動作するが推奨しない」と書き直す。
 - [ ] C: 配置先の半角空白を保証の対象外とし、`docs/makeparts.md` とメッセージを禁止の記載へ合わせる。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-05 11:55:02 JST
+
+**Assessment**
+
+選択は A (推奨) です。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-05 11:55: 回答 (A)。解決済み。
 
 **Recommendation**
 
@@ -74,7 +85,7 @@
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -95,12 +106,23 @@
 選択方式: 単一選択
 
 - [ ] A: 既存の `bin_test` の試験を根拠にし、保証の範囲を makefw のビルドと明記する。
-- [ ] B: (推奨) 案 A に加え、Linux で、空白を含む一時ディレクトリに複製した統合ワークスペースの代表の app をビルドして確かめる。
+- [x] B: (推奨) 案 A に加え、Linux で、空白を含む一時ディレクトリに複製した統合ワークスペースの代表の app をビルドして確かめる。
 - [ ] C: 案 B を Windows でも行う。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-05 11:55:02 JST
+
+**Assessment**
+
+選択は B (推奨) です。空白を含む一時ディレクトリでの代表のビルドは、Linux で行います。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-05 11:55: 回答 (B)。解決済み。
 
 **Recommendation**
 
@@ -116,7 +138,7 @@
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -134,12 +156,23 @@
 
 選択方式: 単一選択
 
-- [ ] A: (推奨) 詳細は `docs/makeparts.md` に置き、`docs/path-restrictions.md` は結論とリンクにする。
+- [x] A: (推奨) 詳細は `docs/makeparts.md` に置き、`docs/path-restrictions.md` は結論とリンクにする。
 - [ ] B: 詳細を `docs/path-restrictions.md` へ移し、`docs/makeparts.md` はリンクにする。
 - [ ] C: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-05 11:55:02 JST
+
+**Assessment**
+
+選択は A (推奨) です。Q-001 が A のため、この Q は有効です。未解決事項はなく、解決済みとします。
+
+**History**
+
+- 2026-12-05 11:55: 回答 (A)。解決済み。
 
 **Recommendation**
 
