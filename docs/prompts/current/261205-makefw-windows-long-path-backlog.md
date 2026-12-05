@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-12-05 15:55:58 JST
+最終更新日時: 2026-12-05 22:16:12 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: `261205-makefw-windows-long-path-overview.md` (全体管理文書)、`261205-makefw-windows-long-path-discussion.md` (検討用 Markdown)、`261205-makefw-windows-long-path-lightadr.md` (簡易 ADR)、`261205-makefw-windows-long-path-design.md` (最終仕様)。いずれも削除されている場合があります。
@@ -17,7 +17,7 @@
 
 案件名: `261205-makefw-windows-long-path`  
 作成日: `2026-12-05`  
-整理状態: 随時追記中
+整理状態: 第 3 ゲートの前に整理済み
 
 この文書は、作業中に気付いた範囲外の事項を随時記録しています。第 3 ゲートの前に再構築して整理します。
 
@@ -25,7 +25,7 @@
 
 | 課題 ID | 題名 | 区分 | 優先度 / 影響度 | 状態 |
 | --- | --- | --- | --- | --- |
-| BL-001 | 空白を含むワークスペースの扱いが、path-restrictions.md と makeparts.md で食い違う | 作業中摘出 | 低 | 未着手 |
+| BL-001 | 空白を含むワークスペースの扱いが、path-restrictions.md と makeparts.md で食い違う | 作業中摘出 | 低 | 移管済 (案件 261205-path-space-doc-alignment) |
 | BL-002 | 上限の検査が、Windows だけにある obj の成果物を短く数える | 作業中摘出 | 低 | 未着手 |
 
 ## BL-001 空白を含むワークスペースの扱いが、path-restrictions.md と makeparts.md で食い違う
