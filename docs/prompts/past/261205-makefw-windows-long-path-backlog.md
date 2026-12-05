@@ -1,11 +1,11 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-12-05 22:16:12 JST
+最終更新日時: 2026-12-05 22:58:58 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: `261205-makefw-windows-long-path-overview.md` (全体管理文書)、`261205-makefw-windows-long-path-discussion.md` (検討用 Markdown)、`261205-makefw-windows-long-path-lightadr.md` (簡易 ADR)、`261205-makefw-windows-long-path-design.md` (最終仕様)。いずれも削除されている場合があります。
-下流文書: この残課題一覧を対策する継続作業が開始された場合は、その全体管理文書・検討用 Markdown・最終仕様・残課題一覧のパスを追記します。未作成の場合や、削除されている場合があります。
+下流文書: この残課題一覧を対策する継続作業が開始された場合は、その全体管理文書・検討用 Markdown・最終仕様・残課題一覧のパスを追記します。未作成の場合や、削除されている場合があります。 未着手の BL-002 は `../current/261205-makefw-windows-long-path-remaining-backlog.md` へ移管しました。
 再開手順: このファイルを開いたエージェントは、作業の前に agree-before-implement スキルを読み込んでください。「整理状態」が「随時追記中」であれば、案件の作業中です。気付いた事項を追記し、第 3 ゲートの前に文書を再構築して整理します。
 -->
 
@@ -26,7 +26,7 @@
 | 課題 ID | 題名 | 区分 | 優先度 / 影響度 | 状態 |
 | --- | --- | --- | --- | --- |
 | BL-001 | 空白を含むワークスペースの扱いが、path-restrictions.md と makeparts.md で食い違う | 作業中摘出 | 低 | 移管済 (案件 261205-path-space-doc-alignment) |
-| BL-002 | 上限の検査が、Windows だけにある obj の成果物を短く数える | 作業中摘出 | 低 | 未着手 |
+| BL-002 | 上限の検査が、Windows だけにある obj の成果物を短く数える | 作業中摘出 | 低 | 移管済 (`../current/261205-makefw-windows-long-path-remaining-backlog.md` の BL-001) |
 
 ## BL-001 空白を含むワークスペースの扱いが、path-restrictions.md と makeparts.md で食い違う
 
