@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-05 22:16:12 JST
+最終更新日時: 2026-12-05 22:54:30 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53QawnvdanraeLsNLWw
 稼働 OS: Linux (WSL)
 上流文書: 対策元の残課題一覧は次の 2 つです。`../../../../../app/general/docs/prompts/current/261130-consumable-backlog-items-phase2-backlog.md` (BL-007、BL-008、BL-009)、`../../../../../app/porter/docs/prompts/current/261203-past-backlog-inventory-backlog.md` (BL-006)。削除されている場合があります。
@@ -61,9 +61,9 @@
     - ✅ 4.14. 受入条件への適合確認 (9 項目すべて適合)
     - ✅ 4.15. 簡易 ADR の最終確認 (LADR-001 から LADR-007 が実装と一致)
     - ✅ 4.16. 残課題一覧の再構築と整理、対策元 backlog の最終状態の確定 (BL-001 は案件 261205-path-space-doc-alignment へ移管、BL-002 は未着手で残す。対策元の BL-007、BL-008、BL-009、porter 棚卸しの BL-006 は対策済み)
-- 🔄 5. 成果物の承認の受付 (第 3 ゲート)
-    - 🔄 5.1. 成果物・検証結果・残課題の提示 ← **CURRENT**
-    - ⏸️ 5.2. 成果物の承認の受付
+- ✅ 5. 成果物の承認の受付 (第 3 ゲート)
+    - ✅ 5.1. 成果物・検証結果・残課題の提示
+    - ✅ 5.2. 成果物の承認の受付 (2026-12-05 22:54 にユーザーが対話で承認)
 
 ## 対象と参照資料
 
@@ -98,7 +98,7 @@
 | [Q-006](261205-makefw-windows-long-path-discussion.md#q-006-libsrc-と-src-の順序の直し方) | libsrc と src の順序の直し方 | 解決済み | なし | LADR-005 |
 | [Q-007](261205-makefw-windows-long-path-discussion.md#q-007-msvc-のコマンド行の問題を束ねるか) | MSVC のコマンド行の問題を束ねるか | 解決済み | なし | LADR-005 |
 | [Q-008](261205-makefw-windows-long-path-discussion.md#q-008-windows-での長いルートの検証の範囲) | Windows での長いルートの検証の範囲 | 解決済み | Q-004 | LADR-006 |
-| [Q-009](261205-makefw-windows-long-path-discussion.md#q-009-案件-b-と-ci-を共有するか) | 案件 B と CI を共有するか | 解決済み | 案件 B (`app/general/docs/prompts/current/261205-blank-line-migration-overview.md`) | LADR-006 |
+| [Q-009](261205-makefw-windows-long-path-discussion.md#q-009-案件-b-と-ci-を共有するか) | 案件 B と CI を共有するか | 解決済み | 案件 B (`app/general/docs/prompts/past/261205-blank-line-migration-overview.md`) | LADR-006 |
 | [Q-010](261205-makefw-windows-long-path-discussion.md#q-010-include_override-の渡し方) | include_override の渡し方 | 解決済み | Q-001、Q-004 | LADR-002 |
 | [Q-011](261205-makefw-windows-long-path-discussion.md#q-011-上限の検査での-obj-の数え方) | 上限の検査での obj の数え方 | 解決済み | Q-004 | LADR-003 |
 | [Q-012](261205-makefw-windows-long-path-discussion.md#q-012-windows-のリンクのレシピの長さの上限への対処) | Windows のリンクのレシピの長さの上限への対処 | 解決済み | Q-004 | LADR-007 |
@@ -131,6 +131,7 @@
 | 2026-12-05 11:38 | リンクのレシピの修正と CI | A1 が Q-012 を実装 (実行体と DLL のリンクの引数、依存、表示を $(file) で書き出す)。統括のレビューで、引数を空白で行に分けると空白を含む `/MANIFESTINPUT:"..."` が link.exe で 2 つに分かれるため、前後の引数を 1 行で書くよう直し、試験に空白を含むマニフェストのパスを加えた。makefw の bin_test 8 グループが成功。makefw 952520d、ルート 7c50e1d7 で push し、ユーザーの許可 (CI は 2 本まで並列) により、修正の前の版 (d6d2e573) と並行して CI を起動。Windows 側のセッションへ長いルートの再検証を依頼 |
 | 2026-12-05 15:55 | Windows の再検証の完了 | 長いルート (100 文字) で、全 app のビルドが成功 (1 時間 02 分、内容のある .warn は 0 件)。リンクの表示が引数を 2 重に示す事象を Windows 側のセッションが検出し、表示を「リンカー @応答ファイル」にする修正 (makefw b09744b) で解消。実行体と DLL のリンク、表示、2 回目の make での省略を確認。`obj/` の配下の最長の相対パスは 152 文字 (process-orchestration-sample の `.exe.link.mk.output`) で、見積もりの上限 158 文字に対する残りは 6 文字。F の検査が Windows だけにある成果物を 2 文字短く数える点を残課題 BL-002 に記録 |
 | 2026-12-05 22:16 | CI の確認と受入条件の照合 | 先の 2 本の CI (47466858584、47468704646) は、Windows の bin_test で、`test_linux_does_not_stop` の skip が「予期しない skip」と数えられて失敗した。bin_test の集計は理由が `[Linux]` で始まる skip を想定どおりとするため、理由に `[Linux]` を付けた (makefw b42a05d)。修正の後の CI 47496021686 は全ジョブが成功し、警告はない。受入条件の 9 項目に適合 (1 と 8 は CI、2、3、6 は Windows 側のセッションの長いルートでの検証、4、5、7 は試験と CI の検査、9 は porter の BL-006 を最長のレシピ約 4,720 文字で「閉じてよい」と判定)。残課題 BL-001 を案件 261205-path-space-doc-alignment へ移管し、対策元の 4 件を対策済みにした |
+| 2026-12-05 22:54 | 第 3 ゲートの承認 | ユーザーが対話で「A と B の完了を承認します」と承認。案件を完了とし、文書を past へ移す |
 
 ## 反映と検証の記録
 

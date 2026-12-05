@@ -63,7 +63,7 @@
 
 対象成果物: `framework/makefw/docs/path-restrictions.md`。`framework/makefw/docs/makeparts.md` は変更しません ([Q-003](261205-path-space-doc-alignment-discussion.md#q-003-詳細の記載の置き場所) の回答 A)。
 
-今回の対象範囲: `framework/makefw/docs/prompts/current/261205-makefw-windows-long-path-backlog.md` の BL-001 (空白を含むワークスペースの扱いが、2 つの文書で食い違う)。makefw の実装と試験は変えません。マルチバイト文字を含むパスの制約 (同じ文書の「Windows 固有の制約」) は対象外です。
+今回の対象範囲: `framework/makefw/docs/prompts/past/261205-makefw-windows-long-path-backlog.md` の BL-001 (空白を含むワークスペースの扱いが、2 つの文書で食い違う)。makefw の実装と試験は変えません。マルチバイト文字を含むパスの制約 (同じ文書の「Windows 固有の制約」) は対象外です。
 
 書き込み可能な検討文書: この文書、検討用 Markdown (`261205-path-space-doc-alignment-discussion.md`)、簡易 ADR (`261205-path-space-doc-alignment-lightadr.md`)
 

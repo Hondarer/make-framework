@@ -114,7 +114,7 @@ makefw の利用者が、半角空白を含む場所にワークスペースを�
 | framework/makefw (サブモジュール) | `docs/prompts/current/261205-path-space-doc-alignment-overview.md` | 作業 WBS、反映と検証の記録 |
 | framework/makefw (サブモジュール) | `docs/prompts/current/261205-path-space-doc-alignment-lightadr.md` | 最終確認 |
 | framework/makefw (サブモジュール) | `docs/prompts/current/261205-path-space-doc-alignment-backlog.md` | 動作の確認で問題が見つかった場合だけ作成 |
-| framework/makefw (サブモジュール) | `docs/prompts/current/261205-makefw-windows-long-path-backlog.md` | 対策元の BL-001 の状態と「継続作業での経緯と対処」の更新 (その案件の第 3 ゲートの通過後) |
+| framework/makefw (サブモジュール) | `docs/prompts/past/261205-makefw-windows-long-path-backlog.md` | 対策元の BL-001 の状態と「継続作業での経緯と対処」の更新 (その案件の第 3 ゲートの通過後) |
 
 ルートのリポジトリでは、makefw の参照 (サブモジュールのコミット) の更新だけが生じます。
 

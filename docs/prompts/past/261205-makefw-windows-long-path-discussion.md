@@ -463,7 +463,7 @@ Windows で、長いルートに置いたワークスペースでの検証をど
 
 **Related**
 
-案件 B の全体管理文書 `app/general/docs/prompts/current/261205-blank-line-migration-overview.md`
+案件 B の全体管理文書 `app/general/docs/prompts/past/261205-blank-line-migration-overview.md`
 
 ### Q-010 include_override の渡し方
 
