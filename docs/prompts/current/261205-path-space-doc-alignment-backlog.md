@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-12-06 18:52:19 JST
+最終更新日時: 2026-12-06 23:32:54 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: `261205-path-space-doc-alignment-overview.md` (全体管理文書)、`261205-path-space-doc-alignment-discussion.md` (検討用 Markdown)、`261205-path-space-doc-alignment-lightadr.md` (簡易 ADR)、`261205-path-space-doc-alignment-design.md` (最終仕様)。いずれも削除されている場合があります。
@@ -17,7 +17,7 @@
 
 案件名: `261205-path-space-doc-alignment`  
 作成日: `2026-12-06`  
-整理状態: 随時追記中
+整理状態: 第 3 ゲートの前に整理済み
 
 この文書は、作業中に気付いた範囲外の事項を随時記録しています。第 3 ゲートの前に再構築して整理します。
 
