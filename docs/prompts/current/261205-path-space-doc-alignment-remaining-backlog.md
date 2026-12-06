@@ -1,31 +1,31 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-12-06 23:32:54 JST
+最終更新日時: 2026-12-07 06:31:13 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
-上流文書: `261205-path-space-doc-alignment-overview.md` (全体管理文書)、`261205-path-space-doc-alignment-discussion.md` (検討用 Markdown)、`261205-path-space-doc-alignment-lightadr.md` (簡易 ADR)、`261205-path-space-doc-alignment-design.md` (最終仕様)。いずれも削除されている場合があります。
+上流文書: 転記元の past の残課題一覧 `../past/261205-path-space-doc-alignment-backlog.md`。この文書は、完了した案件 `261205-path-space-doc-alignment` の未着手の残課題を移管したもので、専用の全体管理文書・最終仕様はありません。
 下流文書: この残課題一覧を対策する継続作業が開始された場合は、その全体管理文書・検討用 Markdown・最終仕様・残課題一覧のパスを追記します。未作成の場合や、削除されている場合があります。
-再開手順: このファイルを開いたエージェントは、作業の前に agree-before-implement スキルを読み込んでください。「整理状態」が「随時追記中」であれば、案件の作業中です。気付いた事項を追記し、第 3 ゲートの前に文書を再構築して整理します。
+再開手順: このファイルを開いたエージェントは、作業の前に agree-before-implement スキルを読み込んでください。上流文書で各課題の背景と見送りの判断を確認します。このファイルの残課題を参照して新たな成果物の作成または更新を始めるときは、元案件の再開とは別の作業として扱い、新しい全体管理文書と検討用 Markdown から開始してください。継続作業によって残課題を対策する場合は、このファイルや各項目の記載を削除せず、各項目の状態と経緯を随時更新してください。
 -->
 
-# 261205 半角空白を含むパスの文書の整合 残課題一覧
+# 261205 半角空白を含むパスの文書の整合 移管した残課題一覧
 
-ファイル名: `261205-path-space-doc-alignment-backlog.md`
+ファイル名: `261205-path-space-doc-alignment-remaining-backlog.md`
 
 ## 案件の識別
 
 案件名: `261205-path-space-doc-alignment`  
-作成日: `2026-12-06`  
-整理状態: 第 3 ゲートの前に整理済み
+作成日: `2026-12-07`  
+整理状態: 整理済み
 
-この文書は、作業中に気付いた範囲外の事項を随時記録しています。第 3 ゲートの前に再構築して整理します。
+この文書は、完了した案件 `261205-path-space-doc-alignment` の残課題一覧 (`../past/261205-path-space-doc-alignment-backlog.md`) のうち、未着手の項目を current へ移管したものです。
 
 ## 残課題一覧
 
 | 課題 ID | 題名 | 区分 | 優先度 / 影響度 | 状態 |
 | --- | --- | --- | --- | --- |
-| BL-001 | 半角空白を含む場所では、`app/openssl` の OpenSSL をソースからビルドできない | 作業中摘出 | 低 | 未着手 |
+| BL-001 | 半角空白を含む場所では、`app/openssl` の OpenSSL をソースからビルドできない | `../past/261205-path-space-doc-alignment-backlog.md` の BL-001 | 低 | 未着手 |
 
 ## BL-001 半角空白を含む場所では、app/openssl の OpenSSL をソースからビルドできない
 
@@ -47,3 +47,8 @@
 ### 推奨される対応策
 
 - **恒久対応案**: OpenSSL の `Configure` と、生成される makefile が、インストール先の半角空白を扱えるかを、OpenSSL の文書 (`INSTALL.md`、`NOTES-WINDOWS.md`) と実際の構成で確かめます。扱えない場合は、ビルドの作業用のディレクトリを空白のない場所へ置く、などの回避策を検討します。
+
+### 移管の経緯
+
+- **転記元**: `../past/261205-path-space-doc-alignment-backlog.md` の BL-001 (状態は未着手)。
+- **移管の理由**: 案件 `261205-path-space-doc-alignment` の完了の承認 (2026-12-07) の後、文書を past へ移す時点で、この項目が未着手のまま残っていました。未着手の項目を past に埋もれさせないため、current へ移管しました。
