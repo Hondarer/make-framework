@@ -1,8 +1,8 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-06 11:31:20 JST
-最終更新エージェント: claude code (Fable 5.2) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
+最終更新日時: 2026-12-06 12:50:00 JST
+最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: 対策元の残課題一覧 `261205-makefw-windows-long-path-backlog.md` (BL-001)。削除されている場合があります。
 下流文書: `261205-path-space-doc-alignment-discussion.md` (検討用 Markdown)、`261205-path-space-doc-alignment-lightadr.md` (簡易 ADR)、`261205-path-space-doc-alignment-design.md` (最終仕様)、`261205-path-space-doc-alignment-backlog.md` (残課題一覧)。未作成の場合や、削除されている場合があります。
@@ -45,11 +45,11 @@
 - 🚫 3. 最終決定事項 (最終仕様) の作成と承認の受付
     - ✅ 3.1. `261205-path-space-doc-alignment-design.md` の作成 (対策元の BL-001 の状態の更新は項目 4.1)
     - ✅ 3.2. 最終仕様における受入条件と整合性の確認 (受入条件 AC-01 から AC-08 と、簡易 ADR の 3 件の決定との対応を確認)
-    - 🚫 3.3. 対話セッションにおける最終仕様の承認の受付 (第 2 ゲート) (停止理由: 2026-12-06 11:31 に記録した追加の Q の回答を、簡易 ADR と最終仕様へ反映中。反映の後に統括が承認を依頼する) ← **CURRENT**
+    - 🚫 3.3. 対話セッションにおける最終仕様の承認の受付 (第 2 ゲート) (停止理由: 回答を反映した最終仕様の承認待ち。承認の依頼は統括が行う) ← **CURRENT**
 - ⏸️ 4. 承認された最終仕様に従った作業の実施
     - ⏸️ 4.1. 着手時の再確認 (案件 261205-makefw-windows-long-path の第 3 ゲートの通過後の `docs/path-restrictions.md` と `docs/makeparts.md` の内容、対策元の残課題一覧の課題 ID。対策元の BL-001 の状態を「対応中」へ更新し、合意した方針と最終仕様のパスを「継続作業での経緯と対処」へ追記)
-    - ⏸️ 4.2. 動作の確認 (Linux。`bin_test/test_path_spaces.py` の実行と、空白を含む一時ディレクトリへ複製した統合ワークスペースでの `app/calc` と `app/cplat` の `make` と `make test`。見つかった問題は残課題一覧へ記録)
-    - ⏸️ 4.3. `docs/path-restrictions.md` の「概要」、「make 共通の制約: スペースを含むパス」、「Windows 固有の制約: マルチバイト文字を含むパス」の冒頭の書き直し (`docs/makeparts.md` は変更しない)
+    - ⏸️ 4.2. 動作の確認 (Linux。`bin_test/test_path_spaces.py` の実行と、空白を含む一時ディレクトリへ Git 管理下のファイルだけを複製した統合ワークスペースでの `app/calc` と `app/cplat` の `make` と `make test`。依存先はビルドだけ。見つかった問題は残課題一覧へ記録)
+    - ⏸️ 4.3. `docs/path-restrictions.md` の「概要」、「make 共通の制約: スペースを含むパス」(見出しを「make 共通の制約: 半角空白を含むパス」へ変更。4.2 で配置先の半角空白が原因の問題が見つかった場合は、保証の範囲と既知の制限を 1 文で記載)、「Windows 固有の制約: マルチバイト文字を含むパス」の冒頭の書き直し (`docs/makeparts.md` は変更しない)
     - ⏸️ 4.4. 機械的検証 (`text_style_jp.py`、文書内のリンクの確認)
     - ⏸️ 4.5. 受入条件への適合確認
     - ⏸️ 4.6. 簡易 ADR の最終確認
@@ -98,10 +98,10 @@
 | [Q-001](261205-path-space-doc-alignment-discussion.md#q-001-記載を合わせる向き) | 記載を合わせる向き | 解決済み | なし | [LADR-001](261205-path-space-doc-alignment-lightadr.md#ladr-001-記載を実装に合わせる) |
 | [Q-002](261205-path-space-doc-alignment-discussion.md#q-002-記載の前の動作確認の範囲) | 記載の前の動作確認の範囲 | 解決済み | Q-001 | [LADR-002](261205-path-space-doc-alignment-lightadr.md#ladr-002-書き直しの前の動作確認の範囲) |
 | [Q-003](261205-path-space-doc-alignment-discussion.md#q-003-詳細の記載の置き場所) | 詳細の記載の置き場所 | 解決済み | Q-001 | [LADR-003](261205-path-space-doc-alignment-lightadr.md#ladr-003-保護の規則の詳細の置き場所) |
-| [Q-004](261205-path-space-doc-alignment-discussion.md#q-004-動作の確認でビルドする代表の-app) | 動作の確認でビルドする代表の app | 解決済み | Q-002、Q-005 | 未反映 |
-| [Q-005](261205-path-space-doc-alignment-discussion.md#q-005-統合ワークスペースの複製の方法) | 統合ワークスペースの複製の方法 | 解決済み | Q-002、Q-004 | 未反映 |
-| [Q-006](261205-path-space-doc-alignment-discussion.md#q-006-書き直す節の見出し) | 書き直す節の見出し | 解決済み | Q-001、Q-003 | 未反映 |
-| [Q-007](261205-path-space-doc-alignment-discussion.md#q-007-代表の-app-のビルドが成功しなかった場合の書き直しの扱い) | 代表の app のビルドが成功しなかった場合の書き直しの扱い | 解決済み | Q-001、Q-002 | 未反映 |
+| [Q-004](261205-path-space-doc-alignment-discussion.md#q-004-動作の確認でビルドする代表の-app) | 動作の確認でビルドする代表の app | 解決済み | Q-002、Q-005 | LADR-002 |
+| [Q-005](261205-path-space-doc-alignment-discussion.md#q-005-統合ワークスペースの複製の方法) | 統合ワークスペースの複製の方法 | 解決済み | Q-002、Q-004 | LADR-002 |
+| [Q-006](261205-path-space-doc-alignment-discussion.md#q-006-書き直す節の見出し) | 書き直す節の見出し | 解決済み | Q-001、Q-003 | LADR-004 |
+| [Q-007](261205-path-space-doc-alignment-discussion.md#q-007-代表の-app-のビルドが成功しなかった場合の書き直しの扱い) | 代表の app のビルドが成功しなかった場合の書き直しの扱い | 解決済み | Q-001、Q-002 | LADR-005 |
 
 ## 対象成果物と合意版
 
@@ -109,11 +109,11 @@
 
 検討用 Markdown の合意版 (第 1 ゲート): 版 1 (2026-12-05 12:45 に残懸念なしを確認)
 
-最終仕様 (design.md) の合意版 (第 2 ゲート): 未承認
+最終仕様 (design.md) の合意版 (第 2 ゲート): 未承認 (2026-12-06 12:45 に Q-004 から Q-007 の回答を反映して改版した版を承認待ち)
 
 更新予定の成果物: `framework/makefw/docs/path-restrictions.md` (「概要」、「make 共通の制約: スペースを含むパス」、「Windows 固有の制約: マルチバイト文字を含むパス」の冒頭)。対策元の残課題一覧の BL-001 の状態と経緯
 
-受入条件: 最終仕様の「受入条件」の AC-01 から AC-08。要約は、既存の `bin_test/test_path_spaces.py` の成功、空白を含む一時ディレクトリへ複製した統合ワークスペースでの `app/calc` と `app/cplat` の `make` と `make test` の成功 (Linux)、`docs/path-restrictions.md` から禁止の記載がなくなり `docs/makeparts.md` と停止のメッセージに一致すること、`docs/makeparts.md` と実装と試験に差分がないこと、`text_style_jp.py` の指摘なし、CI の `make bin-test` の成功です
+受入条件: 最終仕様の「受入条件」の AC-01 から AC-09。要約は、既存の `bin_test/test_path_spaces.py` の成功、空白を含む一時ディレクトリへ複製した統合ワークスペースでの `app/calc` と `app/cplat` の `make` と `make test` の成功 (Linux)、`docs/path-restrictions.md` から禁止の記載がなくなり `docs/makeparts.md` と停止のメッセージに一致すること、`docs/makeparts.md` と実装と試験に差分がないこと、`text_style_jp.py` の指摘なし、CI の `make bin-test` の成功、配置先の半角空白が原因の問題が見つかった場合の保証の範囲と既知の制限の記載 (AC-09) です
 
 ## 経緯
 
@@ -126,6 +126,7 @@
 | 2026-12-05 12:50 | 最終仕様の作成 | `261205-path-space-doc-alignment-design.md` を作成。第 2 ゲート (ユーザーの承認) 待ち。着手は案件 261205-makefw-windows-long-path の第 3 ゲートの通過後 |
 | 2026-12-05 23:30 | 最終仕様の案の監査と Q の追加 | 統括の依頼で、最終仕様の案に残る、回答で決まっていない判断を監査。[Q-004](261205-path-space-doc-alignment-discussion.md#q-004-動作の確認でビルドする代表の-app) から [Q-007](261205-path-space-doc-alignment-discussion.md#q-007-代表の-app-のビルドが成功しなかった場合の書き直しの扱い) を追加 (版 2)。最終仕様の該当箇所に未決定の注記を追加。案件 261205-makefw-windows-long-path は完了し、文書は `../past/` へ移動済み (makefw e0b4197)。`docs/path-restrictions.md` と `docs/makeparts.md` の行番号と見出しは、最終仕様の記載から変わっていないことを確認。対策元の BL-001 は課題 ID が変わらず、状態は「移管済 (案件 261205-path-space-doc-alignment)」 |
 | 2026-12-06 11:31 | 追加の Q の回答の記録 | 追加の Q 4 件の回答を記録した。簡易 ADR と最終仕様へ反映する |
+| 2026-12-06 12:50 | 決定事項の記録と最終仕様の改版 (承認の前) | Q-004 と Q-005 を LADR-002 へ反映し、Q-006 を LADR-004、Q-007 を LADR-005 として追加。最終仕様の未決定の注記を除き、見出しを「make 共通の制約: 半角空白を含むパス」に、配置先の半角空白が原因の失敗の扱いを「書き直しは行い、保証の範囲と既知の制限を記載する」に改め、受入条件に AC-09 を追加。回答や規範から一意に導けない判断が残っていないことを点検し、追加の Q はなし。最終仕様の承認待ち (承認の依頼は統括が行う) |
 
 ## 反映と検証の記録
 
