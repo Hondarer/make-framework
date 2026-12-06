@@ -1,11 +1,11 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-12-05 22:58:58 JST
+最終更新日時: 2026-12-06 18:52:19 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: `261205-makefw-windows-long-path-overview.md` (全体管理文書)、`261205-makefw-windows-long-path-discussion.md` (検討用 Markdown)、`261205-makefw-windows-long-path-lightadr.md` (簡易 ADR)、`261205-makefw-windows-long-path-design.md` (最終仕様)。いずれも削除されている場合があります。
-下流文書: この残課題一覧を対策する継続作業が開始された場合は、その全体管理文書・検討用 Markdown・最終仕様・残課題一覧のパスを追記します。未作成の場合や、削除されている場合があります。 未着手の BL-002 は `../current/261205-makefw-windows-long-path-remaining-backlog.md` へ移管しました。
+下流文書: この残課題一覧を対策する継続作業が開始された場合は、その全体管理文書・検討用 Markdown・最終仕様・残課題一覧のパスを追記します。未作成の場合や、削除されている場合があります。 未着手の BL-002 は `../current/261205-makefw-windows-long-path-remaining-backlog.md` へ移管しました。 継続案件 (BL-001): `../current/261205-path-space-doc-alignment-overview.md` (全体管理文書)、`../current/261205-path-space-doc-alignment-design.md` (最終仕様)、`../current/261205-path-space-doc-alignment-backlog.md` (残課題一覧)。
 再開手順: このファイルを開いたエージェントは、作業の前に agree-before-implement スキルを読み込んでください。「整理状態」が「随時追記中」であれば、案件の作業中です。気付いた事項を追記し、第 3 ゲートの前に文書を再構築して整理します。
 -->
 
@@ -39,6 +39,8 @@
 
 - **摘出契機**: この案件で `path-restrictions.md` に長いパスの節を追記した際に気付きました。
 - **今回の見送り理由**: 長いパスの対策とは別の記載の整合で、この案件の範囲外です。
+
+- **継続作業での経緯と対処**: 2026-12-05 に継続案件 `261205-path-space-doc-alignment` (全体管理文書 `../current/261205-path-space-doc-alignment-overview.md`) で検討を開始しました。合意した方針は、半角空白を含む場所へ複製した統合ワークスペースでビルドとテストを確かめてから、`path-restrictions.md` の「概要」、半角空白の節、マルチバイト文字の節の冒頭を、配置先の半角空白は使える内容へ書き直すことです (最終仕様 `../current/261205-path-space-doc-alignment-design.md`。2026-12-06 に承認)。
 
 ### 影響範囲とリスク
 

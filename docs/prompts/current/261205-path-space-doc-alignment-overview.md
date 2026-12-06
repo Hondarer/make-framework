@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-06 14:33:04 JST
+最終更新日時: 2026-12-06 19:03:47 JST
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: 対策元の残課題一覧 `261205-makefw-windows-long-path-backlog.md` (BL-001)。削除されている場合があります。
@@ -47,11 +47,11 @@
     - ✅ 3.2. 最終仕様における受入条件と整合性の確認 (受入条件 AC-01 から AC-08 と、簡易 ADR の 3 件の決定との対応を確認)
     - ✅ 3.3. 対話セッションにおける最終仕様の承認の受付 (第 2 ゲート) (2026-12-06 14:33 にユーザーが承認)
 - 🔄 4. 承認された最終仕様に従った作業の実施
-    - 🔄 4.1. 着手時の再確認 (案件 261205-makefw-windows-long-path の第 3 ゲートの通過後の `docs/path-restrictions.md` と `docs/makeparts.md` の内容、対策元の残課題一覧の課題 ID。対策元の BL-001 の状態を「対応中」へ更新し、合意した方針と最終仕様のパスを「継続作業での経緯と対処」へ追記) ← **CURRENT**
-    - ⏸️ 4.2. 動作の確認 (Linux。`bin_test/test_path_spaces.py` の実行と、空白を含む一時ディレクトリへ Git 管理下のファイルだけを複製した統合ワークスペースでの `app/calc` と `app/cplat` の `make` と `make test`。依存先はビルドだけ。見つかった問題は残課題一覧へ記録)
-    - ⏸️ 4.3. `docs/path-restrictions.md` の「概要」、「make 共通の制約: スペースを含むパス」(見出しを「make 共通の制約: 半角空白を含むパス」へ変更。4.2 で配置先の半角空白が原因の問題が見つかった場合は、保証の範囲と既知の制限を 1 文で記載)、「Windows 固有の制約: マルチバイト文字を含むパス」の冒頭の書き直し (`docs/makeparts.md` は変更しない)
-    - ⏸️ 4.4. 機械的検証 (`text_style_jp.py`、文書内のリンクの確認)
-    - ⏸️ 4.5. 受入条件への適合確認
+    - ✅ 4.1. 着手時の再確認 (案件 261205-makefw-windows-long-path の第 3 ゲートの通過後の `docs/path-restrictions.md` と `docs/makeparts.md` の内容、対策元の残課題一覧の課題 ID。対策元の BL-001 の状態を「対応中」へ更新し、合意した方針と最終仕様のパスを「継続作業での経緯と対処」へ追記)
+    - ✅ 4.2. 動作の確認 (Linux。`bin_test/test_path_spaces.py` の実行と、空白を含む一時ディレクトリへ Git 管理下のファイルだけを複製した統合ワークスペースでの `app/calc` と `app/cplat` の `make` と `make test`。依存先はビルドだけ。見つかった問題は残課題一覧へ記録)
+    - ✅ 4.3. `docs/path-restrictions.md` の「概要」、「make 共通の制約: スペースを含むパス」(見出しを「make 共通の制約: 半角空白を含むパス」へ変更。4.2 で配置先の半角空白が原因の問題が見つかった場合は、保証の範囲と既知の制限を 1 文で記載)、「Windows 固有の制約: マルチバイト文字を含むパス」の冒頭の書き直し (`docs/makeparts.md` は変更しない)
+    - ✅ 4.4. 機械的検証 (`text_style_jp.py`、文書内のリンクの確認)
+    - 🔄 4.5. 受入条件への適合確認 (AC-08 は CI の結果待ち) ← **CURRENT**
     - ⏸️ 4.6. 簡易 ADR の最終確認
     - ⏸️ 4.7. 残課題一覧の再構築と整理、対策元の BL-001 の最終状態の確定
 - ⏸️ 5. 成果物の承認の受付 (第 3 ゲート)
@@ -128,7 +128,30 @@
 | 2026-12-06 11:31 | 追加の Q の回答の記録 | 追加の Q 4 件の回答を記録した。簡易 ADR と最終仕様へ反映する |
 | 2026-12-06 12:50 | 決定事項の記録と最終仕様の改版 (承認の前) | Q-004 と Q-005 を LADR-002 へ反映し、Q-006 を LADR-004、Q-007 を LADR-005 として追加。最終仕様の未決定の注記を除き、見出しを「make 共通の制約: 半角空白を含むパス」に、配置先の半角空白が原因の失敗の扱いを「書き直しは行い、保証の範囲と既知の制限を記載する」に改め、受入条件に AC-09 を追加。回答や規範から一意に導けない判断が残っていないことを点検し、追加の Q はなし。最終仕様の承認待ち (承認の依頼は統括が行う) |
 | 2026-12-06 14:33 | 最終仕様の承認 (第 2 ゲート) | ユーザーが最終仕様を承認。動作の確認は統括が行い、文書の書き直しは grok (grok コマンド) へ委譲する |
+| 2026-12-06 18:52 | 着手時の再確認と動作の確認 | makefw は 617a35e で、`docs/path-restrictions.md` と `docs/makeparts.md` の見出しと記載は最終仕様の「現状」から変わっていない。対策元の BL-001 (`../past/`、状態は移管済) に合意した方針を追記した。動作の確認では、OpenSSL のソースからのビルドが半角空白を含む場所で失敗した (配置先の半角空白が原因)。残課題一覧の BL-001 へ記録し、文書へ保証の範囲と既知の制限を記載する |
+| 2026-12-06 19:03 | 文書の書き直し | `docs/path-restrictions.md` を最終仕様のとおりに書き直した (grok に委譲し、統括がレビュー)。既知の制限の 1 文は、framework の文書から個別の app の実装を参照しない規則 (AGENTS.md) に従い、「makefw のテンプレートを使わないビルド処理 (外部 OSS をソースからビルドする処理など) は、配置先の半角空白を扱えず、停止する場合がある」と一般化した。具体的な事象は残課題一覧の BL-001 にある |
 
 ## 反映と検証の記録
 
-未着手。作業後の対応箇所、検証結果、未完了項目を記録します。
+### 動作の確認 (作業 4.2、2026-12-06)
+
+| 確認 | 結果 |
+| --- | --- |
+| `python3 framework/makefw/bin_test/test_path_spaces.py` (AC-01) | 9 件が成功、1 件がスキップ (Windows 専用)。失敗なし |
+| 複製の作成 | セッション用の一時ディレクトリの下の `path space check/work space` へ、`git ls-files --recurse-submodules` の 5,322 件 (約 358 MB) を複製。`app/calc` と `app/cplat` に未コミットの変更がないこと (複製の内容が HEAD と一致すること) を確認 |
+| `framework/testfw` の `make` | 成功。Google Test のライブラリは Git 管理外のため、元のワークスペースから複製先へ追加 (半角空白と関係のない不足) |
+| `app/cjson`、`app/zlib` の `make` | 成功 |
+| `app/openssl` の `make` | 失敗。`build_openssl.py` が「OpenSSL の prefix に空白を含められません。」で停止 (配置先の半角空白が原因。残課題一覧の BL-001)。以降の確認のため、ビルド済みの OpenSSL の成果物を元のワークスペースから複製先へ追加 |
+| `app/cplat` の `make` と `make test` | 成功 |
+| `app/calc` の `make` と `make test` | 成功 |
+| 内容のある `.warn` ファイル (`app/calc`、`app/cplat`) | なし |
+
+複製先では、環境変数 `MAKEFW_HOME`、`TESTFW_HOME`、`DOXYFW_HOME`、`DOCSFW_HOME` を複製先の framework へ向けた。シェルの初期化が元のワークスペースを指しており、そのままでは元の framework を使うためである (半角空白と関係のない設定)。
+
+### 文書の書き直しと機械的検証 (作業 4.3 と 4.4)
+
+- `text_style_jp.py --dry-run` は、`docs/path-restrictions.md` で指摘なし (AC-07)。
+- リンク先の見出し (`makeparts.md` の「半角空白を含むパス」、同じ文書の「Windows 固有の制約: 長いパス」) が実在することを確認 (AC-04)。
+- 配置先の半角空白を禁止する記載は残っていない。残る「スペース」の語は、マルチバイト文字の節の文字化けの説明だけ (AC-03)。
+- `docs/path-restrictions.md`、`docs/makeparts.md` の「半角空白を含むパス」、停止のメッセージ (`_path_functions.mk` の `_makefw_path_space_error`。「Spaces are supported only in the workspace location」) の扱いが一致 (AC-05)。
+- makefw の差分は `docs/path-restrictions.md` と `docs/prompts/` だけで、`docs/makeparts.md`、`makefiles/`、`bin_test/` に差分なし (AC-06)。
