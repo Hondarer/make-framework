@@ -2,7 +2,6 @@
 import json
 import os
 import shlex
-import shutil
 import sys
 import pathlib
 import subprocess
@@ -11,11 +10,6 @@ import unittest
 
 
 class IdentBatchTest(unittest.TestCase):
-    def setUp(self):
-        # テスト用の makefile が cc を直接呼ぶ。無い環境では、makefw の不具合と区別するためスキップする。
-        if shutil.which('cc') is None:
-            self.skipTest('cc is not found')
-
     def test_linux(self):
         self.check_platform("LINUX", "o")
 
@@ -52,7 +46,7 @@ DEPS := obj/a.d obj/b.d
 .DEFAULT_GOAL := result
 include {home}/makefiles/_ident.mk
 obj/%.{extension}: %.c
-\tcc -MMD -c $< -o $@
+\tprintf '%s: %s\\n' '$@' '$<' > obj/$*.d; touch $@
 .PHONY: _msvc_compile
 _msvc_compile: obj/a.{extension} obj/b.{extension}
 result: obj/a.ident obj/b.ident
