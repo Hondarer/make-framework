@@ -92,7 +92,7 @@
 - `framework/makefw/bin_test/source_classification_selftest.py` (リンクとコピーの切り替わり、ドライ ラン、元ソースの更新を確認する既存の局所テスト)
 - `framework/makefw/docs/prompts/past/261125-makefw-backlog-design.md` (`_MAKEFW_FORCED_COPY_TARGETS` と `_MAKEFW_FORCED_LINK_TARGETS` を導入した過去案件)
 - `framework/makefw/docs/prompts/past/261125-makefw-backlog-backlog.md` の BL-002 (この案件で対策する過去の残課題)
-- `app/general/docs/prompts/current/261130-consumable-backlog-items-phase2-design.md` の U17 と、同案件の検討用 Markdown の Q-013 (BL-002 の移管元。U17 の仕様と完了の判定)
+- `app/general/docs/prompts/past/261130-consumable-backlog-items-phase2-design.md` の U17 と、同案件の検討用 Markdown の Q-013 (BL-002 の移管元。U17 の仕様と完了の判定)
 - `framework/makefw/makefiles/_flags.mk` の 279 行目から 293 行目 (`OBJDIR` は Linux で `obj`、Windows でビルド構成ごとの `obj/$(MSVC_CRT_SUBDIR)`。`GENDIR` は `gen`)
 - `framework/makefw/makefiles/_path_functions.mk` (解析時のリンク名の走査と、ソースの一覧をシェルのコマンド行へ展開しない方針)
 - `framework/makefw/bin_internal/find_dirty_srcs.sh` (Windows の再コンパイルの判定)

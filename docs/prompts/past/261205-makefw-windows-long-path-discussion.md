@@ -27,7 +27,7 @@ Windows の MAX_PATH (260 文字) の制約に対して、makefw で行う対策
 
 **Context**
 
-- **経緯と背景**: 対策元の BL-009 (`app/general/docs/prompts/current/261130-consumable-backlog-items-phase2-backlog.md`) の調査で、次のことが分かっています (2026-12-04、Windows ビルド 26300)。
+- **経緯と背景**: 対策元の BL-009 (`app/general/docs/prompts/past/261130-consumable-backlog-items-phase2-backlog.md`) の調査で、次のことが分かっています (2026-12-04、Windows ビルド 26300)。
     - `longPathAware` を宣言していないプロセス (make.exe、cl.exe、link.exe) は、相対パスを「作業ディレクトリ + `\` + 相対パス」に連結した長さが 260 文字以上になると、`..` を畳む前の長さでファイルを開けません。
     - makefw は、ワークスペース内のパスを `../` を含む相対パスにして make と MSVC へ渡します。そのため、畳んだ後が 260 文字未満でも失敗します。
     - 実際の app では、Google Test のインクルード (`../../../../../../framework/testfw/gtest/include`) が最初に上限に当たります。最も厳しい process-orchestration-sample では、ワークスペースのルートが 63 文字までしか通りません。CI のルートは 45 文字で、余裕は 18 文字です。

@@ -24,7 +24,7 @@
 | [LADR-003](#ladr-003-作り直さなかった複製は表示しない) | 作り直さなかった複製は表示しない | 2026-12-01 | [Q-003](261201-makefw-test-src-copy-regeneration-discussion.md#q-003-内容が一致したときの出力) |
 | [LADR-004](#ladr-004-配置の規則を共通の断片へ集約する) | 配置の規則を共通の断片へ集約する | 2026-12-01 | [Q-005](261201-makefw-test-src-copy-regeneration-discussion.md#q-005-複製の規則の定義を-1-か所へ集約するか) |
 | [LADR-005](#ladr-005-検証の範囲) | 検証の範囲 | 2026-12-01 | [Q-006](261201-makefw-test-src-copy-regeneration-discussion.md#q-006-検証の範囲) |
-| [LADR-006](#ladr-006-inject-とフィルターの削除後の古い複製をこの案件で対策する) | inject とフィルターの削除後の古い複製をこの案件で対策する | 2026-12-01 | consumable-backlog-items-phase2 の案件の [Q-013](../../../../../app/general/docs/prompts/current/261130-consumable-backlog-items-phase2-discussion.md#q-013-makefw-の-bl-002-を対策する案件) |
+| [LADR-006](#ladr-006-inject-とフィルターの削除後の古い複製をこの案件で対策する) | inject とフィルターの削除後の古い複製をこの案件で対策する | 2026-12-01 | consumable-backlog-items-phase2 の案件の [Q-013](../../../../../app/general/docs/prompts/past/261130-consumable-backlog-items-phase2-discussion.md#q-013-makefw-の-bl-002-を対策する案件) |
 | [LADR-007](#ladr-007-手で編集された複製は警告を出して作り直す) | 手で編集された複製は警告を出して作り直す | 2026-12-01 | [Q-002](261201-makefw-test-src-copy-regeneration-discussion.md#q-002-手で編集された複製を検出したときの扱い)、[Q-008](261201-makefw-test-src-copy-regeneration-discussion.md#q-008-手編集の検出に使う情報) |
 | [LADR-008](#ladr-008-作り直しの検出を-1-つの処理に統合する) | 作り直しの検出を 1 つの処理に統合する | 2026-12-01 | [Q-004](261201-makefw-test-src-copy-regeneration-discussion.md#q-004-_makefw_forced_copy_targets-の扱い)、[Q-009](261201-makefw-test-src-copy-regeneration-discussion.md#q-009-判定を行う場所) |
 | [LADR-009](#ladr-009-試作で見つけた-2-件をこの案件で直す) | 試作で見つけた 2 件をこの案件で直す | 2026-12-01 | 2026-12-01 の対話でのユーザーの指示 |
@@ -183,7 +183,7 @@ makefw は、`TEST_SRCS` / `ADD_SRCS` のうち inject ファイルかフィル�
 
 - BL-002 の事象は読解による推定で、Windows では未検証です (`framework/makefw/docs/prompts/past/261125-makefw-backlog-backlog.md` の BL-002)。複製の規則の前提条件は、コピー元と、存在する inject ファイルとフィルター ファイルだけです。inject ファイルやフィルター ファイルを削除しても、複製はコピー元より新しいため、規則は再実行されないと考えられます。その場合、inject ファイルを削除したときは、古い複製に残る `#include "<名前>.inject.c"` のためコンパイルが失敗し、フィルター ファイルを削除したときは、フィルターを通した古い内容のままコンパイルされます。
 - BL-002 のあるべき姿は、「inject ファイルやフィルター ファイルを追加・削除した次のビルドで、コピーがその時点の構成で作り直される状態」です (同上)。
-- U17 の完了の判定は、「Windows 側のセッションで、inject ファイル (とフィルター ファイル) を追加してビルドし、削除して再びビルドした後のビルドが成功し、コピーの内容が現在の構成と一致すること」「makefw の `bin_test` の追加のテストが Linux で成功すること」「`make -n` で記録ファイルが作られないこと」です (`app/general/docs/prompts/current/261130-consumable-backlog-items-phase2-design.md` の U17)。
+- U17 の完了の判定は、「Windows 側のセッションで、inject ファイル (とフィルター ファイル) を追加してビルドし、削除して再びビルドした後のビルドが成功し、コピーの内容が現在の構成と一致すること」「makefw の `bin_test` の追加のテストが Linux で成功すること」「`make -n` で記録ファイルが作られないこと」です (`app/general/docs/prompts/past/261130-consumable-backlog-items-phase2-design.md` の U17)。
 - Linux では、inject ファイルとフィルター ファイルを削除すると引き込みがリンクへ切り替わり、既存の局所テストの段階 7 がこれを確認しています (`framework/makefw/bin_test/source_classification_selftest.py` の 116 行目から 120 行目)。
 
 ### 決定
@@ -194,7 +194,7 @@ BL-002 をこの案件で対策します。inject ファイルやフィルター
 
 | 日時 (JST) | 源泉 | ユーザーの選択 | ユーザーのコメント | 決定への反映 |
 | --- | --- | --- | --- | --- |
-| 2026-12-01 19:01 (ファイルの更新日時) | 案件 `261130-consumable-backlog-items-phase2` の検討用 Markdown の [Q-013](../../../../../app/general/docs/prompts/current/261130-consumable-backlog-items-phase2-discussion.md#q-013-makefw-の-bl-002-を対策する案件) と、2026-12-01 の主エージェントからの依頼 | A: BL-002 の対策を makefw の案件 (`261201-makefw-test-src-copy-regeneration`) へ移し、U17 を取りやめる | なし | 新規に決定 |
+| 2026-12-01 19:01 (ファイルの更新日時) | 案件 `261130-consumable-backlog-items-phase2` の検討用 Markdown の [Q-013](../../../../../app/general/docs/prompts/past/261130-consumable-backlog-items-phase2-discussion.md#q-013-makefw-の-bl-002-を対策する案件) と、2026-12-01 の主エージェントからの依頼 | A: BL-002 の対策を makefw の案件 (`261201-makefw-test-src-copy-regeneration`) へ移し、U17 を取りやめる | なし | 新規に決定 |
 
 ## LADR-007 手で編集された複製は警告を出して作り直す
 

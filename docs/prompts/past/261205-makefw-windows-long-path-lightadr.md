@@ -38,7 +38,7 @@
 
 ### 得られた事実
 
-- consumable-phase2 の BL-009 は、2026-12-04 の第 3 ゲートでユーザーが優先度を中へ上げた項目です (`app/general/docs/prompts/current/261130-consumable-backlog-items-phase2-backlog.md`)。
+- consumable-phase2 の BL-009 は、2026-12-04 の第 3 ゲートでユーザーが優先度を中へ上げた項目です (`app/general/docs/prompts/past/261130-consumable-backlog-items-phase2-backlog.md`)。
 - CI のワークスペースのルートは 45 文字で、最も厳しい app (process-orchestration-sample) で通るルートの上限は 63 文字です (同 BL-009 の調査、2026-12-04)。
 
 ### 決定
