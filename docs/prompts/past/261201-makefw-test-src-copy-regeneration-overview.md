@@ -30,7 +30,7 @@
 
 この案件の作業 WBS です。各ゲートの通過・承認および作業の進行に従って、小項目 (末端項目) 1 件ごとに着手直前と完了直後に都度この文書を更新します。決定事項は、Q を解決済みにした時点、またはユーザーが決定を明示した時点で簡易 ADR へ反映します。見送りの決定や範囲外の気付きは、生じた時点で残課題一覧 (`261201-makefw-test-src-copy-regeneration-backlog.md`) に追記します。
 
-凡例: ⏸️ 未着手、🔄 実施中、🚫 ブロック中、⚠️ 要注意、✅ 完了。現在取り組んでいる項目の末尾に `← **CURRENT**` を付けます。
+凡例: ⏸️ 未着手、🔁️ 実施中、🚫 ブロック中、⚠️ 要注意、✅ 完了。現在取り組んでいる項目の末尾に `← **CURRENT**` を付けます。
 
 - ✅ 1. 検討用 Markdown のための情報収集と質問の実施
     - ✅ 1.1. 前提条件と要求事項の調査 (`makefiles/_collect_srcs.mk`、`makefiles/makesrc_c_cpp.mk` と `makefiles/makelibsrc_c_cpp.mk` の `generate_cp_src_rule`、`makefiles/_msvc_compile.mk`、`docs/makeparts.md` の「TEST_SRCS / ADD_SRCS の留意事項」、`bin_test/source_classification_selftest.py`、過去案件 `261125-makefw-backlog`)
