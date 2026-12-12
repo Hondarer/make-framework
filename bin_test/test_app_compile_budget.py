@@ -416,7 +416,7 @@ exec "{Path(sys.executable).as_posix()}" "{self.worker.as_posix()}" "{self.root.
         self.assertNotIn("INFO: grow", result.stdout)
         self.assertEqual(records["big"]["budget_file_text"], "3\n")
 
-    @unittest.skipIf(os.name == "nt", "子プロセスの残りの表示は Linux だけで行う")
+    @unittest.skipIf(os.name == "nt", "[Linux] 子プロセスの残りの表示は Linux だけで行う")
     def test_done_reports_remaining_children(self):
         app_dir = self.root / "bg"
         app_dir.mkdir()
