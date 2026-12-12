@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-13 08:09:06 JST
+最終更新日時: 2026-12-13 08:11:22 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 上流文書: 推進計画 `../../../../../app/general/docs/prompts/current/261211-remaining-backlog-plan-overview.md` (全体管理文書、案件 P05)、`../../../../../app/general/docs/prompts/current/261211-remaining-backlog-plan-design.md` (最終仕様)。対策元の残課題一覧 `261205-path-space-doc-alignment-remaining-backlog.md` の BL-001。いずれも削除されている場合があります。
@@ -17,7 +17,7 @@
 
 検討用 Markdown の版: 1
 
-状態: 最終仕様の承認待ち
+状態: 実施中
 
 ## 作業 WBS と進捗管理
 
@@ -34,12 +34,12 @@
 - ✅ 2. 前提合意と残懸念の解消 (第 1 ゲート: 最終仕様作成への着手)
     - ✅ 2.1. 全論点に対する未解決事項および質問の解消確認
     - ✅ 2.2. 方針・前提条件の合意確定
-- 🚫 3. 最終決定事項 (最終仕様) の作成と承認の受付
+- ✅ 3. 最終決定事項 (最終仕様) の作成と承認の受付
     - ✅ 3.1. `261213-openssl-path-space-build-design.md` の作成 (対策元の残課題一覧へ確定方針と状態を反映)
     - ✅ 3.2. 最終仕様における受入条件と整合性の確認
-    - 🚫 3.3. 対話セッションにおける最終仕様の承認の受付 (第 2 ゲート) (ユーザーの承認待ち) ← **CURRENT**
-- ⏸️ 4. 承認された最終仕様に従った作業の実施 (対象は最終仕様で確定する。想定は `app/openssl/bin_internal/build_openssl.py`、`app/openssl/bin_test/test_build_openssl.py`、`app/openssl/README.md`、`framework/makefw/docs/path-restrictions.md`)
-    - ⏸️ 4.1. 対象成果物の変更
+    - ✅ 3.3. 対話セッションにおける最終仕様の承認の受付 (第 2 ゲート)
+- 🔁️ 4. 承認された最終仕様に従った作業の実施 (対象は最終仕様で確定する。想定は `app/openssl/bin_internal/build_openssl.py`、`app/openssl/bin_test/test_build_openssl.py`、`app/openssl/README.md`、`framework/makefw/docs/path-restrictions.md`)
+    - 🔁️ 4.1. 対象成果物の変更 ← **CURRENT**
     - ⏸️ 4.2. Linux での局所テスト (`app/openssl` の `make` と `make test`、`bin_test` のテスト、空白を含む場所への複製でのビルド) と `.warn` の確認
     - ⏸️ 4.3. Windows/MSVC での確認 (c-mod-sub-win)
     - ⏸️ 4.4. 簡易 ADR の最終確認と、残課題一覧の再構築と整理、対策元の残課題一覧の最終状態の更新
@@ -86,7 +86,7 @@
 
 検討用 Markdown の合意版 (第 1 ゲート): 版 1
 
-最終仕様 (design.md) の合意版 (第 2 ゲート): 未承認
+最終仕様 (design.md) の合意版 (第 2 ゲート): 2026-12-13 版 (前提合意版 1)
 
 更新予定の成果物: `app/openssl/bin_internal/build_openssl.py`、`app/openssl/bin_test/test_build_openssl.py`、`app/openssl/README.md` (該当があれば)、`framework/makefw/docs/path-restrictions.md`
 
@@ -102,6 +102,7 @@ Table: 案件の進行記録
 | 2026-12-13 00:15 | Linux での事前検証 | 空白を含む場所への複製で、拒否を外し `--config` を相対パスにした `build_openssl.py` により、`make` と `make test` が成功 |
 | 2026-12-13 00:33 | Windows での事前検証と質問の作成 | c-mod-sub-win の複製で、同じ変更により `make` (約 13 分) と `make test` が成功。検討用 Markdown の版 1 (Q-001、Q-002) を作成し、対策元の BL-001 を検討中にした |
 | 2026-12-13 08:09 | 回答の検証、第 1 ゲートの通過と最終仕様の作成 | Q-001、Q-002 の回答 (08:04:42 保存、どちらも A) を解決済みにし、簡易 ADR (LADR-001、LADR-002) を作成しました。未解決の Q と観点がないため第 1 ゲートを通過とし、最終仕様 `261213-openssl-path-space-build-design.md` を作成して、第 2 ゲートの承認を依頼しました。対策元の F17 BL-001 を「対応中」にしました |
+| 2026-12-13 08:11 | 第 2 ゲートの通過 | ユーザーが最終仕様を承認 (「P05 の最終仕様を承認します。」)。対象成果物の変更に着手 |
 
 ## 反映と検証の記録
 
