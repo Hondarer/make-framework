@@ -69,8 +69,23 @@ def peak_budget(app_records):
     return peak
 
 
+def max_file_budget_by_app(tool_records, make_records):
+    """app ごとに、偽ツールが読んだ予算のファイルの値と起動時の予算の最大を返す。
+
+    予算は途中で増えるだけで減らないため、app の中で同時に動くツールの数は、この値以下になる。
+    """
+    result = {r["app"]: int(r["budget"]) for r in make_records if r["budget"] is not None}
+    for rec in tool_records:
+        if rec.get("file_budget") is not None:
+            result[rec["app"]] = max(result.get(rec["app"], 0), int(rec["file_budget"]))
+    return result
+
+
 class BudgetSelftestFixture:
-    def __init__(self, root):
+    def __init__(self, root, extra_parts=None):
+        # extra_parts は app ごとに、prod/libsrc へ加えるライブラリのディレクトリの数を指定する。
+        # ディレクトリごとの make が予算のファイルを読み直すため、途中で増えた予算が後のディレクトリに効く。
+        extra_parts = extra_parts or {}
         self.root = root
         self.makefw_dir = root / "framework" / "makefw"
         shutil.copytree(MAKEFW / "makefiles", self.makefw_dir / "makefiles")
@@ -107,27 +122,31 @@ esac
         app_root.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(self.makefw_dir / "makefiles" / "__app_template.mk", app_root / "makefile")
 
+        self.lib_names = {}
         for name in APP_NAMES:
             app_dir = app_root / name
-            lib_dir = app_dir / "prod" / "libsrc" / name
-            lib_dir.mkdir(parents=True, exist_ok=True)
+            (app_dir / "prod" / "libsrc").mkdir(parents=True, exist_ok=True)
             shutil.copyfile(self.makefw_dir / "makefiles" / "__each_app_template.mk", app_dir / "makefile")
             shutil.copyfile(self.makefw_dir / "makefiles" / "__template.mk", app_dir / "prod" / "makefile")
             shutil.copyfile(self.makefw_dir / "makefiles" / "__template.mk", app_dir / "prod" / "libsrc" / "makefile")
-            shutil.copyfile(self.makefw_dir / "makefiles" / "__template.mk", lib_dir / "makefile")
-            (lib_dir / "makepart.mk").write_text("LIB_TYPE := static\n", encoding="utf-8", newline="\n")
             if APP_DEPS[name]:
                 (app_dir / "appdeps.mk").write_text(
                     "APP_DEPS := " + " ".join(APP_DEPS[name]) + "\n",
                     encoding="utf-8",
                     newline="\n",
                 )
-            for idx in range(SOURCES_PER_APP):
-                (lib_dir / f"src_{idx}.c").write_text(
-                    f"int {name}_{idx}(void) {{ return {idx}; }}\n",
-                    encoding="utf-8",
-                    newline="\n",
-                )
+            self.lib_names[name] = [name] + [f"{name}_part{k}" for k in range(1, extra_parts.get(name, 0) + 1)]
+            for lib_name in self.lib_names[name]:
+                lib_dir = app_dir / "prod" / "libsrc" / lib_name
+                lib_dir.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(self.makefw_dir / "makefiles" / "__template.mk", lib_dir / "makefile")
+                (lib_dir / "makepart.mk").write_text("LIB_TYPE := static\n", encoding="utf-8", newline="\n")
+                for idx in range(SOURCES_PER_APP):
+                    (lib_dir / f"src_{idx}.c").write_text(
+                        f"int {lib_name}_{idx}(void) {{ return {idx}; }}\n",
+                        encoding="utf-8",
+                        newline="\n",
+                    )
 
         # 偽ツールと subdir make ラッパー。
         self.tools_dir = self.root / "tools"
@@ -163,6 +182,14 @@ if kind == "ar" and out_path is None and len(args) >= 2:
     out_path = args[1]
 
 app_name = os.path.basename(os.environ.get("MYAPP_DIR", "")) or "unknown"
+# 予算のファイルのうち、改行で終わる形式が正しい最後の行の値 (_parallel.mk と同じ規則)。
+file_budget = None
+budget_file = os.environ.get("MAKEFW_APP_COMPILE_BUDGET_FILE")
+if budget_file and os.path.exists(budget_file):
+    with open(budget_file, encoding="utf-8", newline="") as stream:
+        for line in stream.read().split("\\n")[:-1]:
+            if line.isdigit() and not line.startswith("0"):
+                file_budget = line
 start = time.monotonic()
 time.sleep(0.3)
 end = time.monotonic()
@@ -183,6 +210,7 @@ rec = {
     "start": start,
     "end": end,
     "budget": os.environ.get("MAKEFW_APP_COMPILE_BUDGET"),
+    "file_budget": file_budget,
 }
 (log_dir / f"{uuid.uuid4().hex}.json").write_text(json.dumps(rec), encoding="utf-8")
 """,
@@ -240,7 +268,10 @@ PY
         # 毎回クリーン状態から実行するため、各 app の obj/lib/stamp を消す。
         for name in APP_NAMES:
             app_dir = self.root / "app" / name
-            for rel in ("make_build.stamp", "prod/libsrc/" + name + "/obj", "prod/libsrc/" + name + "/lib"):
+            rels = ["make_build.stamp"]
+            for lib_name in self.lib_names[name]:
+                rels += ["prod/libsrc/" + lib_name + "/obj", "prod/libsrc/" + lib_name + "/lib"]
+            for rel in rels:
                 target = app_dir / rel
                 if target.is_dir():
                     shutil.rmtree(target)
@@ -286,6 +317,7 @@ PY
             timeout=240,
         )
         assert res.returncode == 0, f"{label} 失敗:\n{res.stdout}"
+        self.last_output = res.stdout
         tool_recs = [
             json.loads(p.read_text(encoding="utf-8"))
             for p in sorted(tool_log.glob("*.json"))
@@ -310,12 +342,15 @@ def main():
         assert max_budget <= 4, f"渡した予算合計の最大が 4 を超えました: {max_budget}"
         assert max_tools <= 4, f"偽ツールの同時数が 4 を超えました: {max_tools}"
 
+        # 起動を待つ app がなくなった後は、空いた予算を走っている app へ渡すため、
+        # app ごとの上限は起動時の予算ではなく、予算のファイルで受け取った予算の最大とする。
         by_app_budget = {r["app"]: int(r["budget"]) for r in makes}
+        by_app_max_budget = max_file_budget_by_app(tools, makes)
         for app_name in APP_NAMES:
             app_tools = [(r["start"], r["end"]) for r in tools if r["app"] == app_name]
             app_peak = peak_concurrency(app_tools)
-            assert app_peak <= by_app_budget[app_name], (
-                f"{app_name}: ツール同時数 {app_peak} > 予算 {by_app_budget[app_name]}"
+            assert app_peak <= by_app_max_budget[app_name], (
+                f"{app_name}: ツール同時数 {app_peak} > 予算 {by_app_max_budget[app_name]}"
             )
 
         # 単独区間の app_base は予算 4 のすべてを受け、同時ツール数も 4 になる。
@@ -352,6 +387,32 @@ def main():
         assert max_budget_b8 <= 8, f"B=8 で渡した予算合計の最大が 8 を超えました: {max_budget_b8}"
         assert max_tools_b8 <= 8, f"B=8 で偽ツールの同時数が 8 を超えました: {max_tools_b8}"
         print("PASS: MAKEFW_CPU_BUDGET=16 (B=8) で全体予算・同時ツール数が 8 以下")
+
+    # 5. 予算 1 で起動した app_mid2 は、ほかの app が終わった後に空いた予算を受け取り、
+    #    後のライブラリのディレクトリの make が、増えた予算から並列度を解決し直す。
+    with tempfile.TemporaryDirectory(prefix="makefw_budget_selftest_grow_") as temporary:
+        fixture = BudgetSelftestFixture(Path(temporary), extra_parts={"app_mid2": 5})
+        tools_grow, makes_grow = fixture.run_build("grow_b4", extra_env={"MAKEFW_CPU_BUDGET": "8"})
+        output = fixture.last_output
+        by_app_budget = {r["app"]: int(r["budget"]) for r in makes_grow}
+        assert by_app_budget["app_mid2"] == 1, by_app_budget
+        assert "INFO: grow app_mid2 compile_budget=" in output, output
+        assert peak_budget(makes_grow) <= 4, makes_grow
+
+        mid2_tools = [r for r in tools_grow if r["app"] == "app_mid2"]
+        mid2_peak = peak_concurrency([(r["start"], r["end"]) for r in mid2_tools])
+        mid2_max_budget = max_file_budget_by_app(tools_grow, makes_grow)["app_mid2"]
+        assert mid2_max_budget > 1, f"app_mid2 の予算が増えていません: {mid2_max_budget}"
+        assert mid2_peak > 1, f"増えた予算が app_mid2 の後の make に効いていません: {mid2_peak}"
+        assert mid2_peak <= mid2_max_budget, f"app_mid2: ツール同時数 {mid2_peak} > 予算 {mid2_max_budget}"
+
+        # 予算を途中で増やしても、全体の同時ツール数は B=4 を超えない。
+        max_tools_grow = peak_concurrency([(r["start"], r["end"]) for r in tools_grow])
+        assert max_tools_grow <= 4, f"偽ツールの同時数が 4 を超えました: {max_tools_grow}"
+        print(
+            f"PASS: 予算 1 で起動した app_mid2 が予算 {mid2_max_budget} を受け、"
+            f"後のディレクトリで同時ツール数が {mid2_peak} になり、全体は 4 以下"
+        )
 
     print("app 間のコンパイル予算共有の自己検証に成功しました。")
 

@@ -381,14 +381,15 @@ GNU Make の `-j` をジョブ数なしで指定した場合、make の並列度
 
 app 直下の makefile (`app/makefile`) は、既定の設定においてコンパイルの予算 `B` (`ceil(CPU 数 / 2)`、`MAKEFW_CPU_BUDGET` 指定時はその値) を同時実行中の全 app で共有します。  
 保証の単位は同時に動く make のジョブ (コンパイル、リンク、アーカイブ) の数であり、MSVC は make のジョブ数と `/MP` の積、MSBuild は make のジョブ数と `-m` の積です。  
-GNU make のジョブ サーバーは MSVC の `/MP` と MSBuild の `-m` を枠に数えられず Windows で上限を保証できないため、runner (`bin_internal/run_ordered_subdir_target.sh`) が起動時点で予算を割り振り、環境変数 `MAKEFW_APP_COMPILE_BUDGET` で各 app の make へ渡します。  
+GNU make のジョブ サーバーは MSVC の `/MP` と MSBuild の `-m` を枠に数えられず Windows で上限を保証できないため、runner (`bin_internal/run_ordered_subdir_target.sh`) が app の起動時に予算を割り振り、環境変数 `MAKEFW_APP_COMPILE_BUDGET` と予算のファイルで各 app の make へ渡します。  
 see: [GNU make Manual: Job Slots](https://www.gnu.org/software/make/manual/html_node/Job-Slots.html)
 
 `MAKEFW_APP_BUILD_JOBS` (`test` と `quicktest` は `MAKEFW_APP_TEST_JOBS`、未指定時は make の並列度の既定値) は、同時にビルドする app の数の上限です。  
 `MAKEFW_APP_BUILD_JOBS` が `B` を超えていても、1 つの app へ渡す予算は最小 1 のため、同時に動く app の数は `B` までになります。
 
-runner は使われていない予算 `budget_free` を `B` で初期化し、app の起動のたびに次を計算して各 app の予算を確定します。  
-起動時点で割り振った予算は、その app が成功、失敗、または中断で終了するまで変更せず、終了を確かめた時点で `budget_free` へ戻します (途中で別の app へ譲り渡しません)。
+runner は使われていない予算 `budget_free` を `B` で初期化し、app の起動のたびに次を計算して各 app の予算を決めます。  
+app の予算は、その app が成功、失敗、または中断で終了した時点で `budget_free` へ戻します。  
+起動を待つ app がなくなった後は、後述の「空いた予算を走っている app へ渡す」のとおり、走っている app の予算を増やします。予算を減らすことはありません。
 
 1. 状態が pending で依存先がすべて完了した「起動できる app」の数 `ready` を数えます (依存の失敗で blocked になった app は含めません)。
 2. 空きの並列度 `slots_left = jobs - running` を求めます。
@@ -416,6 +417,50 @@ Table: コンパイルの予算 B と起動できる app の数に対する渡�
 # 同時にビルドする app の上限を 1 にし、各 app は予算の全量を使う
 make MAKEFW_APP_BUILD_JOBS=1
 ```
+
+### 空いた予算を走っている app へ渡す
+
+起動時の割り振りだけでは、最後に長い app が小さい予算のまま単独で走り、ほかの app が返した予算が使われない区間が残ります。  
+そのため runner は、起動を待つ app がなくなった後に、空いた予算を走っている app へ渡します。  
+対象は、予算を割り振るすべてのターゲット (`default`、`test`、`quicktest`、`with-cov`) です。
+
+#### 予算のファイル
+
+- runner は、app を起動するときに app ごとの予算のファイルを作り、その場所を環境変数 `MAKEFW_APP_COMPILE_BUDGET_FILE` で app の make へ渡します。ファイルの最初の行は、起動時の予算です。
+- ファイルは、app の出力を書くファイルと同じ runner の一時ディレクトリ (`${TMPDIR:-/tmp}/makefw-test-run.XXXXXX/`) に置き、runner の終了時に一時ディレクトリごと削除します。
+- 予算を変えるときは、runner がファイルの末尾に新しい予算の値を 1 行追記します。1 行をまとめて組み立て、1 回の書き込みで追記します。置き換え (`mv`) はしないため、Windows で読んでいる側との共有違反が起きません。
+- 1 つのファイルに書き込むのは、その app を起動した runner だけです。複数の runner や app が同じファイルに書き込むことはありません。
+- 読む側は、改行で終わる行のうち、形式が正しい (先頭が 0 でない数字だけの) 最後の行の値を使います。改行で終わらない最後の行は書き込みの途中とみなして読み飛ばします。正しい行がない場合とファイルがない場合は、`MAKEFW_APP_COMPILE_BUDGET` の値を使います。
+
+#### 予算を増やす条件と渡し先
+
+- 起動を待つ app (依存の完了を待つものを含む) が 1 つもなくなった後だけ、空いた予算 `budget_free` を走っている app に渡します。以後に起動する app がないため、予算を取り戻す処理は持ちません。
+- 空いた予算は、走っている app に均等に分け、端数は先に起動した app に 1 ずつ多く渡します。
+- app ごとの上限に達した app には渡さず、残りをほかの app に回します。上限は、それ以上予算を増やしてもコンパイルの並列度が上がらない値で、Linux は make の並列度の上限の 8、Windows は make の並列度の上限 `min(ceil(sqrt(2 * CPU 数)), 12)` と `/MP` の上限 16 の積です。`_parallel.mk` が求め、`--app-compile-budget-cap` で runner へ渡します。
+- 走っている app がすべて上限に達している場合、残りの予算は使われずに残ります。
+- 予算を増やしたときは、runner が次の行を出します。
+
+```text
+INFO: grow app/porter compile_budget=1->4
+```
+
+渡した予算の合計は、これまでと同じく `B` を超えません。
+
+Table: 空いた予算を渡す例
+
+| 走っている app の予算 (起動した順) | 空いた予算 | 上限 | 渡した後の予算 |
+|---|---:|---:|---|
+| 2 | 2 | 8 | 4 |
+| 2、2、2 | 2 | 8 | 3、3、2 |
+| 4、3 | 3 | 5 | 5、5 (4 に 2、3 に 1 を分け、上限を超える 1 を 3 の側へ回す) |
+
+#### 予算を読み直す位置
+
+- ジョブ サーバーを持たないすべての make (ディレクトリごとの make と、末端の起動し直し) が、並列度を決める共通の処理 (`makefiles/_parallel.mk`) で、そのつど予算のファイルを読み直します。読み直しは組み込みの `read` で行い、プロセスを起動しません。
+- 読み直した make は、上位の make から引き継いだ `-j1`、`JOBS_EFFECTIVE`、`MAKEFW_CL_MP_JOBS`、`MAKEFW_MSBUILD_JOBS` を使わず、読み直した予算から並列度を解決し直して、子の make へ渡します。割り振りの下では、これらは利用者の指定ではなく、上位の make が起動時の予算から解決した値だからです。
+- ジョブ サーバーを持つ make は、上位の make の並列度の中で動くため読み直しません。予算 2 以上で起動した app では、prod と test の直下の make が読み直し、予算 1 で起動した app では、`-j1` が連鎖するため、すべてのディレクトリと末端で読み直します。
+- Windows の `/MP` と MSBuild の `-m` は make の起動ごとに決まるため、増えた予算は、次に起動するディレクトリの make から効きます。動いている make の並列度は変わりません。
+- PCH を新しく作るかどうかのしきい値 (`/MP` の並列数の 2 倍) が、予算の変化で app の途中から変わることがあります。生成物の内容は変わらないため、特別な処理は加えません。
 
 Windows の MSVC コンパイルは、1 回の `cl.exe` に渡すソース本数を既定で 32 本に制限します。  
 `MAKEFW_MSVC_SOURCES_PER_BATCH` で本数を変更でき、`MAKEFW_MSVC_BATCH_MAX_CHARS` で既存のコマンド文字数上限 (既定 8000) も変更できます。  
@@ -540,6 +585,29 @@ app やディレクトリを依存の順に実行するスクリプト (`bin_int
 ```text
 INFO: done [3/17] app/cplat rc=0 elapsed=49:12
 ```
+
+Linux では、app の make が終わった後に子プロセスが残っているかを確かめ、残っている場合だけ終了の行に付けます。  
+runner は各 app を `setsid` で新しいセッションとして起動するため、make を回収した後もそのセッションに残るプロセスを、残った子プロセスとします。  
+確認は組み込みの `kill -0` で行い、残っている場合だけ `ps` を起動します。  
+残っていない場合は、終了の行に何も付けません。  
+Windows では確かめません。
+
+```text
+INFO: done [5/17] app/cjson rc=0 elapsed=12:30 children=remaining[12345:sleep]
+```
+
+app の終了などの変化がないまま 60 秒が過ぎるたびに、runner は待ちの行 (`INFO: waiting`) を出し、続けて走っている app ごとに 1 行を出します。
+
+```text
+INFO: waiting elapsed=02:15:00 running=1[app/cjson] pending=12[...] completed=8/21[...] budget_free=3
+INFO: running app/cjson elapsed=02:13:05 compile_budget=1 last=make -C test _test_run
+```
+
+- `elapsed` は、その app を起動してからの経過時間です。
+- `compile_budget` は、その時点の app の予算です。予算を割り振らない場合は付けません。
+- `last` は、app の make の出力を書いているファイル (runner の一時ディレクトリの `node-<番号>.out`。標準出力と標準エラーをまとめたもの) の、空白だけの行を除いた最後の行です。出力がない場合は `(no output)` です。制御文字は空白に置き換え、300 文字を超える部分は切り詰めます。
+- app の中で別の runner (`_test_run` など) が動いている場合、その runner は下位の出力を自分の一時ディレクトリに集め、完了した順に出力します。そのため `last` は、その runner が最後に出した行であり、実行中の下位のディレクトリの出力とは限りません。
+- 末尾の行は `tail` で読みます。待ちの行を出すときだけ、走っている app ごとに 1 回起動します。
 
 app 直下の `makefile` (`makefiles/__each_app_template.mk`) は、子の `make` を実行するたびに、その段階の経過時間を 1 行表示します。
 

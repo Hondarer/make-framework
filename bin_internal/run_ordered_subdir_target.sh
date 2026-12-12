@@ -77,7 +77,7 @@ if [ "${1:-}" = "--run-node" ]; then
 fi
 
 usage() {
-    echo "Usage: $0 [--app-deps] [--silent-missing] [--echo-command] [--progress] [--app-compile-budget <B>] <jobs> <target> [subdir ...]" >&2
+    echo "Usage: $0 [--app-deps] [--silent-missing] [--echo-command] [--progress] [--app-compile-budget <B> [--app-compile-budget-cap <C>]] <jobs> <target> [subdir ...]" >&2
 }
 
 app_deps=0
@@ -85,6 +85,7 @@ silent_missing=0
 echo_command=0
 progress=0
 app_compile_budget=""
+app_compile_budget_cap=""
 progress_interval=60
 progress_fd_open=0
 script_dir=$(cd "$(dirname "$0")" && pwd)
@@ -126,6 +127,27 @@ while [ "$#" -gt 0 ]; do
             app_compile_budget=$((10#$app_compile_budget))
             shift 2
             ;;
+        --app-compile-budget-cap)
+            # 1 つの app の予算をこれ以上増やしても並列度が上がらない値 (_parallel.mk が求める)。
+            # 途中で予算を増やすときだけ使い、起動時の割り振りには使わない。
+            if [ "$#" -lt 2 ]; then
+                echo "ERROR: --app-compile-budget-cap requires a positive integer." >&2
+                exit 2
+            fi
+            app_compile_budget_cap="$2"
+            case "$app_compile_budget_cap" in
+                ''|*[!0-9]*)
+                    echo "ERROR: --app-compile-budget-cap must be a positive integer: $app_compile_budget_cap" >&2
+                    exit 2
+                    ;;
+            esac
+            if [ "$app_compile_budget_cap" -le 0 ]; then
+                echo "ERROR: --app-compile-budget-cap must be a positive integer: $app_compile_budget_cap" >&2
+                exit 2
+            fi
+            app_compile_budget_cap=$((10#$app_compile_budget_cap))
+            shift 2
+            ;;
         --)
             shift
             break
@@ -142,6 +164,11 @@ done
 
 if [ -n "$app_compile_budget" ] && [ "$app_deps" -ne 1 ]; then
     echo "ERROR: --app-compile-budget requires --app-deps." >&2
+    exit 2
+fi
+
+if [ -n "$app_compile_budget_cap" ] && [ -z "$app_compile_budget" ]; then
+    echo "ERROR: --app-compile-budget-cap requires --app-compile-budget." >&2
     exit 2
 fi
 
@@ -713,6 +740,9 @@ deps_by_index=()
 node_pids=()
 node_started_at=()
 node_budget=()
+node_budget_file=()
+# 起動した順の app の添字。予算の端数を先に起動した app へ渡すときと、待ちの表示で使う。
+dispatch_sequence=()
 count="${#dirs[@]}"
 i=0
 while [ "$i" -lt "$count" ]; do
@@ -722,6 +752,7 @@ while [ "$i" -lt "$count" ]; do
     node_pids[$i]=""
     node_started_at[$i]=0
     node_budget[$i]=0
+    node_budget_file[$i]=""
     i=$((i + 1))
 done
 
@@ -783,6 +814,183 @@ count_ready_nodes() {
     printf '%s\n' "$ready_count"
 }
 
+# 起動を待つ app (依存の完了を待つものを含む) が 1 つでもあれば 0 を返す。
+# 主ループから毎回呼ぶため、コマンド置換 (サブシェル) を使わない。
+has_pending_nodes() {
+    local idx=0
+
+    while [ "$idx" -lt "$count" ]; do
+        if [ "${state[$idx]}" = "pending" ]; then
+            return 0
+        fi
+        idx=$((idx + 1))
+    done
+    return 1
+}
+
+# 空いた予算を、走っている app へ渡す (正本: docs/build-configurations.md 「並列ビルド」)。
+# - 起動を待つ app が 1 つもなくなった後だけ渡す。以後に起動する app がないため、予算を減らす処理は持たない。
+# - 空いた予算を走っている app に均等に分け、端数は先に起動した app へ 1 ずつ多く渡す。
+# - 上限 (--app-compile-budget-cap) に達した app には渡さず、残りをほかの app に回す。
+# 新しい予算は、その app の予算のファイルへ 1 行を 1 回の書き込みで追記する。
+# 予算のファイルに書き込むのは、その app を起動したこの runner だけである。
+# run_ordered_nodes の局所変数 budget_free と running を参照・更新する。
+grow_running_budgets() {
+    local idx
+    local base
+    local extra
+    local add
+    local room
+    local given
+    local pos
+    local line
+    local -a targets=()
+    local -a old_budget=()
+
+    if [ -z "$app_compile_budget" ] || [ "$abort" -ne 0 ] || [ "$budget_free" -lt 1 ] || [ "$running" -lt 1 ]; then
+        return 0
+    fi
+    if has_pending_nodes; then
+        return 0
+    fi
+
+    for idx in "${dispatch_sequence[@]}"; do
+        old_budget[$idx]="${node_budget[$idx]}"
+    done
+
+    while [ "$budget_free" -ge 1 ]; do
+        targets=()
+        for idx in "${dispatch_sequence[@]}"; do
+            if [ "${state[$idx]}" != "running" ]; then
+                continue
+            fi
+            if [ -n "$app_compile_budget_cap" ] && [ "${node_budget[$idx]}" -ge "$app_compile_budget_cap" ]; then
+                continue
+            fi
+            targets+=("$idx")
+        done
+        if [ "${#targets[@]}" -eq 0 ]; then
+            break
+        fi
+
+        base=$((budget_free / ${#targets[@]}))
+        extra=$((budget_free % ${#targets[@]}))
+        given=0
+        pos=0
+        for idx in "${targets[@]}"; do
+            add="$base"
+            if [ "$pos" -lt "$extra" ]; then
+                add=$((add + 1))
+            fi
+            if [ -n "$app_compile_budget_cap" ]; then
+                room=$((app_compile_budget_cap - node_budget[idx]))
+                if [ "$add" -gt "$room" ]; then
+                    add="$room"
+                fi
+            fi
+            node_budget[$idx]=$((node_budget[idx] + add))
+            given=$((given + add))
+            pos=$((pos + 1))
+        done
+        budget_free=$((budget_free - given))
+        if [ "$given" -eq 0 ]; then
+            break
+        fi
+    done
+
+    for idx in "${dispatch_sequence[@]}"; do
+        if [ "${state[$idx]}" != "running" ] || [ "${node_budget[$idx]}" -eq "${old_budget[$idx]}" ]; then
+            continue
+        fi
+        # 1 行をまとめて組み立て、1 回の書き込みで追記する。
+        # 読む側 (_parallel.mk) は改行で終わる行だけを使うため、書き込みの途中の行は読み飛ばされる。
+        printf -v line '%s\n' "${node_budget[$idx]}"
+        printf '%s' "$line" >> "${node_budget_file[$idx]}" 2>/dev/null || true
+        progress_log "grow ${dirs[$idx]} compile_budget=${old_budget[$idx]}->${node_budget[$idx]}"
+    done
+}
+
+# app の出力ファイルの最後の行 (空白だけの行を除く) を last_output_line に設定する。
+# 待ちの表示 (既定で 60 秒ごと) だけで使う。末尾だけを tail で読み、大きな出力ファイルも全体を読まない。
+# 制御文字は空白に置き換え、長い行は先頭の 300 文字に切り詰める。
+set_last_output_line() {
+    local out_file="$1"
+    local tail_text
+    local line
+    local -a tail_lines=()
+    local idx
+
+    last_output_line=""
+    if [ ! -s "$out_file" ]; then
+        return 0
+    fi
+    tail_text=$(tail -n 20 "$out_file" 2>/dev/null) || true
+    mapfile -t tail_lines <<< "$tail_text"
+    idx=$((${#tail_lines[@]} - 1))
+    while [ "$idx" -ge 0 ]; do
+        line="${tail_lines[$idx]//[[:cntrl:]]/ }"
+        if [ -n "${line//[[:space:]]/}" ]; then
+            if [ "${#line}" -gt 300 ]; then
+                line="${line:0:300}..."
+            fi
+            last_output_line="$line"
+            return 0
+        fi
+        idx=$((idx - 1))
+    done
+}
+
+# 待ちの表示に続けて、走っている app ごとに、経過時間、予算、出力の最後の行を 1 行ずつ出す。
+report_running_nodes() {
+    local now="$1"
+    local idx
+    local msg
+
+    for idx in "${dispatch_sequence[@]}"; do
+        if [ "${state[$idx]}" != "running" ]; then
+            continue
+        fi
+        set_node_elapsed_suffix "$idx" "$now"
+        msg="running ${dirs[$idx]}$node_elapsed_suffix"
+        if [ -n "$app_compile_budget" ]; then
+            msg="$msg compile_budget=${node_budget[$idx]}"
+        fi
+        set_last_output_line "$tmp_root/node-$idx.out"
+        if [ -n "$last_output_line" ]; then
+            msg="$msg last=$last_output_line"
+        else
+            msg="$msg last=(no output)"
+        fi
+        progress_log "$msg"
+    done
+}
+
+# app の make が終わった後に子プロセスが残っていれば、done の行に付ける文字列を node_children_suffix に設定する。
+# 残っていない場合は空にし、done の行の書式を変えない。
+# Linux では各 app を setsid で新しいセッション (セッション ID とプロセス グループ ID は起動した PID) にしているため、
+# wait で app の make を回収した後もそのグループにプロセスがあれば、残った子プロセスである。
+# kill -0 は組み込みでプロセスを起動しない。残っている場合だけ ps で PID とコマンド名を添える。
+# see: https://man7.org/linux/man-pages/man2/kill.2.html
+# Windows では判定の方法が定まっていないため、表示しない。
+set_node_children_suffix() {
+    local pid="$1"
+    local members
+
+    node_children_suffix=""
+    if [ "$is_windows" -eq 1 ] || [ -z "$pid" ]; then
+        return 0
+    fi
+    if ! kill -0 -- "-$pid" 2>/dev/null; then
+        return 0
+    fi
+    members=$(ps -o pid= -o comm= -s "$pid" 2>/dev/null | awk '{ printf "%s%s:%s", (NR > 1 ? "," : ""), $1, $2 }') || true
+    if [ -n "$members" ]; then
+        node_children_suffix=" children=remaining[$members]"
+    else
+        node_children_suffix=" children=remaining"
+    fi
+}
+
 run_ordered_nodes() {
     local next_print=0
     local running=0
@@ -811,6 +1019,7 @@ run_ordered_nodes() {
     local share=0
     local dispatch_msg
     local wait_msg
+    local budget_file
     local -a budget_cmd=()
 
     if [ "$count" -eq 0 ]; then
@@ -854,7 +1063,11 @@ run_ordered_nodes() {
                 progress_made=1
                 last_wait_report_at=$(now_seconds)
                 set_node_elapsed_suffix "$i" "$last_wait_report_at"
-                progress_log "done [$completed/$count] ${dirs[$i]} rc=$status$node_elapsed_suffix"
+                node_children_suffix=""
+                if [ "$progress" -eq 1 ]; then
+                    set_node_children_suffix "$pid"
+                fi
+                progress_log "done [$completed/$count] ${dirs[$i]} rc=$status$node_elapsed_suffix$node_children_suffix"
             elif [ "${state[$i]}" = "running" ] && [ "$abort" -eq 1 ] && ! is_pid_alive "${node_pids[$i]}"; then
                 status=$(status_for_signal "${signal_received:-INT}")
                 out_file="$tmp_root/node-$i.out"
@@ -939,7 +1152,12 @@ run_ordered_nodes() {
                     budget_free=$((budget_free - share))
                     ready=$((ready - 1))
                     slots_left=$((slots_left - 1))
-                    budget_cmd=(env "MAKEFW_APP_COMPILE_BUDGET=$share")
+                    # 予算のファイルは、出力ファイルと同じ runner の一時ディレクトリに置く。
+                    # 最初の行は起動時の予算で、途中で増やすときは grow_running_budgets が追記する。
+                    budget_file="$tmp_root/node-$i.budget"
+                    printf '%s\n' "$share" > "$budget_file"
+                    node_budget_file[$i]="$budget_file"
+                    budget_cmd=(env "MAKEFW_APP_COMPILE_BUDGET=$share" "MAKEFW_APP_COMPILE_BUDGET_FILE=$budget_file")
                     dispatch_msg="$dispatch_msg compile_budget=$share"
                 fi
                 progress_log "$dispatch_msg"
@@ -947,6 +1165,7 @@ run_ordered_nodes() {
                     (
                         if [ -n "$share" ]; then
                             export MAKEFW_APP_COMPILE_BUDGET="$share"
+                            export MAKEFW_APP_COMPILE_BUDGET_FILE="$budget_file"
                         fi
                         run_make_node "$dir" "$out_file" "$leaf"
                         printf '%s\n' "$?" > "$status_file"
@@ -958,6 +1177,7 @@ run_ordered_nodes() {
                 fi
                 node_pids[$i]="$!"
                 state[$i]=running
+                dispatch_sequence+=("$i")
                 running=$((running + 1))
                 progress_made=1
                 last_wait_report_at=$(now_seconds)
@@ -965,6 +1185,8 @@ run_ordered_nodes() {
             fi
             i=$((i + 1))
         done
+
+        grow_running_budgets
 
         if [ "$abort" -eq 1 ]; then
             begin_running_job_termination
@@ -1041,6 +1263,9 @@ run_ordered_nodes() {
                     wait_msg="$wait_msg budget_free=$budget_free"
                 fi
                 progress_log "$wait_msg"
+                if [ "$progress" -eq 1 ]; then
+                    report_running_nodes "$current_time"
+                fi
                 last_wait_report_at="$current_time"
             fi
 

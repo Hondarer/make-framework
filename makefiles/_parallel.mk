@@ -22,6 +22,18 @@
 # MAKEFW_MSBUILD_JOBS の export を外す。外さないと、子の app の make がこれらを
 # 利用者指定とみなし、渡した MAKEFW_APP_COMPILE_BUDGET から並列度を解決し直さないためである。
 # MAKEFW_CL_MP_JOBS を明示指定した場合はその値を優先する。
+#
+# runner は、app ごとの予算のファイルの場所を MAKEFW_APP_COMPILE_BUDGET_FILE で渡し、
+# 空いた予算を途中で渡すときは、そのファイルへ新しい予算を 1 行追記する。
+# ジョブ サーバーを持たない make (runner が起動した app の make と、-j1 で起動された make) は、
+# 並列度を決めるたびにファイルを読み直し、改行で終わる行のうち形式が正しい最後の行の値を予算とする。
+# 正しい行がない場合とファイルがない場合は MAKEFW_APP_COMPILE_BUDGET を使う。
+# 読み直した make は、上位の make から引き継いだ -j1、JOBS_EFFECTIVE、MAKEFW_CL_MP_JOBS、
+# MAKEFW_MSBUILD_JOBS を使わず、読み直した予算から並列度を解決し直す。
+# これらは割り振りの下では利用者の指定ではなく、上位の make が起動時の予算から解決した値だからである。
+# Windows の /MP と MSBuild の -m は make の起動ごとに決まるため、増えた予算は次に起動する make から効く。
+# ジョブ サーバーを持つ make は、上位の make の並列度の中で動くため読み直さない。
+# 読み直しは組み込みの read で行い、プロセスを起動しない。
 
 ifndef _MAKEFW_PARALLEL_MK
 _MAKEFW_PARALLEL_MK := 1
@@ -55,6 +67,7 @@ define _MAKEFW_RESOLVE_PARALLEL_SHELL
 	cl_jobs=""; \
 	msbuild_jobs=""; \
 	has_parallel=""; \
+	has_jobserver=""; \
 	unlimited_parallel=""; \
 	allow_job_fallback="$(MAKEFW_ALLOW_JOB_FALLBACK)"; \
 	for arg in $$makeflags; do \
@@ -62,11 +75,26 @@ define _MAKEFW_RESOLVE_PARALLEL_SHELL
 			-j|--jobs) has_parallel=1; unlimited_parallel=1 ;; \
 			-j[0-9]*) has_parallel=1; jobs="$${arg#-j}" ;; \
 			--jobs=[0-9]*) has_parallel=1; jobs="$${arg#--jobs=}" ;; \
-			--jobserver-auth=*|--jobserver-fds=*) has_parallel=1 ;; \
+			--jobserver-auth=*|--jobserver-fds=*) has_parallel=1; has_jobserver=1 ;; \
 		esac; \
 	done; \
-	if [ -z "$$jobs" ] && [ -z "$$unlimited_parallel" ] && [ "$(MAKEFW_HAS_USER_JOBS_EFFECTIVE)" = "1" ]; then jobs="$(JOBS_EFFECTIVE)"; fi; \
-	if [ -z "$$jobs" ] && [ -z "$$unlimited_parallel" ] && [ "$(MAKEFW_HAS_USER_JOBS)" = "1" ]; then jobs="$(JOBS)"; fi; \
+	app_compile_budget="$${MAKEFW_APP_COMPILE_BUDGET:-}"; \
+	case "$$app_compile_budget" in \
+		*[!0-9]*|0) echo "ERROR: MAKEFW_APP_COMPILE_BUDGET must be a positive integer: $$app_compile_budget" >&2; exit 2 ;; \
+	esac; \
+	app_budget_reread=""; \
+	if [ -n "$${MAKEFW_APP_COMPILE_BUDGET_FILE:-}" ] && [ -n "$$app_compile_budget" ] && [ -z "$$has_jobserver" ] && [ -z "$$unlimited_parallel" ]; then \
+		app_budget_reread=1; \
+		if [ -f "$${MAKEFW_APP_COMPILE_BUDGET_FILE}" ]; then \
+			while IFS= read -r app_budget_line; do \
+				case "$$app_budget_line" in ''|0*|*[!0-9]*) ;; *) app_compile_budget="$$app_budget_line" ;; esac; \
+			done < "$${MAKEFW_APP_COMPILE_BUDGET_FILE}"; \
+		fi; \
+		jobs=""; \
+		has_parallel=""; \
+	fi; \
+	if [ -z "$$app_budget_reread" ] && [ -z "$$jobs" ] && [ -z "$$unlimited_parallel" ] && [ "$(MAKEFW_HAS_USER_JOBS_EFFECTIVE)" = "1" ]; then jobs="$(JOBS_EFFECTIVE)"; fi; \
+	if [ -z "$$app_budget_reread" ] && [ -z "$$jobs" ] && [ -z "$$unlimited_parallel" ] && [ "$(MAKEFW_HAS_USER_JOBS)" = "1" ]; then jobs="$(JOBS)"; fi; \
 	cpu="$(MAKEFW_CPU_BUDGET)"; \
 	if [ -z "$$cpu" ] && [ "$(OS)" = "Windows_NT" ]; then cpu="$${NUMBER_OF_PROCESSORS:-}"; fi; \
 	if [ -z "$$cpu" ] && [ "$(OS)" != "Windows_NT" ]; then cpu=$$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || true); fi; \
@@ -76,12 +104,7 @@ define _MAKEFW_RESOLVE_PARALLEL_SHELL
 			cpu=6 ;; \
 	esac; \
 	compile_budget=$$(((cpu + 1) / 2)); \
-	app_compile_budget="$${MAKEFW_APP_COMPILE_BUDGET:-}"; \
-	case "$$app_compile_budget" in \
-		'') ;; \
-		*[!0-9]*|0) echo "ERROR: MAKEFW_APP_COMPILE_BUDGET must be a positive integer: $$app_compile_budget" >&2; exit 2 ;; \
-		*) compile_budget="$$app_compile_budget" ;; \
-	esac; \
+	if [ -n "$$app_compile_budget" ]; then compile_budget="$$app_compile_budget"; fi; \
 	if [ -z "$$jobs" ] && [ -z "$$unlimited_parallel" ] && [ -n "$$allow_job_fallback" ]; then \
 		if [ "$(OS)" = "Windows_NT" ]; then \
 			jobs=1; \
@@ -104,9 +127,9 @@ define _MAKEFW_RESOLVE_PARALLEL_SHELL
 	else \
 		inner_jobs=1; \
 	fi; \
-	if [ "$(MAKEFW_HAS_USER_CL_MP_JOBS)" = "1" ]; then cl_jobs="$(MAKEFW_CL_MP_JOBS)"; fi; \
+	if [ -z "$$app_budget_reread" ] && [ "$(MAKEFW_HAS_USER_CL_MP_JOBS)" = "1" ]; then cl_jobs="$(MAKEFW_CL_MP_JOBS)"; fi; \
 	if [ -z "$$cl_jobs" ]; then cl_jobs="$$inner_jobs"; fi; \
-	if [ "$(MAKEFW_HAS_USER_MSBUILD_JOBS)" = "1" ]; then msbuild_jobs="$(MAKEFW_MSBUILD_JOBS)"; fi; \
+	if [ -z "$$app_budget_reread" ] && [ "$(MAKEFW_HAS_USER_MSBUILD_JOBS)" = "1" ]; then msbuild_jobs="$(MAKEFW_MSBUILD_JOBS)"; fi; \
 	if [ -z "$$msbuild_jobs" ]; then msbuild_jobs="$$inner_jobs"; fi; \
 	case "$$cl_jobs" in *[!0-9]*|0|'') echo "ERROR: MAKEFW_CL_MP_JOBS must be a positive integer: $$cl_jobs" >&2; exit 2 ;; esac; \
 	case "$$msbuild_jobs" in *[!0-9]*|0|'') echo "ERROR: MAKEFW_MSBUILD_JOBS must be a positive integer: $$msbuild_jobs" >&2; exit 2 ;; esac; \
@@ -122,10 +145,19 @@ endef
 # 明示の並列設定がない場合に限り、コンパイルの予算を各 app へ割り振る。
 # 割り振る場合は、app 側の解決値の export を外し、各 app の make が、渡された予算から並列度を解決し直すようにする。
 # 規則の正本は docs/build-configurations.md の「並列ビルド」を参照する。
+# --app-compile-budget-cap は、1 つの app の予算をこれ以上増やしてもコンパイルの並列度が上がらない値である。
+# runner が空いた予算を途中で渡すときに使う。上の解決の規則から求め、
+# Linux は make の並列度の上限 8、Windows は make の並列度の上限と /MP の上限 16 の積とする。
 define _MAKEFW_APP_BUDGET_SHELL
 	app_budget_args=""; \
 	if [ -z "$$parallel_user_explicit" ]; then \
-		app_budget_args="--app-compile-budget $$compile_budget"; \
+		app_budget_cap=8; \
+		if [ "$(OS)" = "Windows_NT" ]; then \
+			app_budget_cap=1; \
+			while [ $$((app_budget_cap * app_budget_cap)) -lt $$((cpu * 2)) ] && [ $$app_budget_cap -lt 12 ]; do app_budget_cap=$$((app_budget_cap + 1)); done; \
+			app_budget_cap=$$((app_budget_cap * 16)); \
+		fi; \
+		app_budget_args="--app-compile-budget $$compile_budget --app-compile-budget-cap $$app_budget_cap"; \
 		unset JOBS_EFFECTIVE MAKEFW_CL_MP_JOBS MAKEFW_MSBUILD_JOBS; \
 	fi;
 endef

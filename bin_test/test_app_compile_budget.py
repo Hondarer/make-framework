@@ -69,11 +69,17 @@ start = time.monotonic()
 (root / f"{name}.started").write_text(str(start), encoding="utf-8")
 time.sleep(float(duration))
 end = time.monotonic()
+budget_file = os.environ.get("MAKEFW_APP_COMPILE_BUDGET_FILE")
+budget_file_text = None
+if budget_file and os.path.exists(budget_file):
+    with open(budget_file, encoding="utf-8", newline="") as stream:
+        budget_file_text = stream.read()
 record = {
     "name": name,
     "start": start,
     "end": end,
     "budget": os.environ.get("MAKEFW_APP_COMPILE_BUDGET"),
+    "budget_file_text": budget_file_text,
 }
 (root / f"{name}.json").write_text(json.dumps(record), encoding="utf-8")
 sys.exit(int(fail))
@@ -321,8 +327,124 @@ exec "{Path(sys.executable).as_posix()}" "{self.worker.as_posix()}" "{self.root.
         )
         self.assertRegex(result.stdout, r"(?m)^INFO: dispatch \[1/2\] p0 compile_budget=2$")
         self.assertRegex(result.stdout, r"(?m)^INFO: dispatch \[2/2\] p1 compile_budget=1$")
+        # 子プロセスが残っていない場合は、done の行に何も付けない。
         self.assertRegex(result.stdout, r"(?m)^INFO: done \[\d/2\] p0 rc=0 elapsed=\d{2}:\d{2}$")
         self.assertRegex(result.stdout, r"(?m)^INFO: done \[\d/2\] p1 rc=0 elapsed=\d{2}:\d{2}$")
+
+    def test_grow_after_no_pending_apps(self):
+        # short が終わると起動を待つ app がなくなるため、空いた予算 2 を long へ渡す。
+        self.create_app("long", duration=3.0)
+        self.create_app("short", duration=0.3)
+        result = self.run_runner(
+            ["--app-deps", "--progress", "--app-compile-budget", "4", "4", "default", "long", "short"]
+        )
+        records = self.read_records(["long", "short"])
+        self.assertEqual(records["long"]["budget"], "2")
+        self.assertEqual(records["short"]["budget"], "2")
+        self.assertRegex(result.stdout, r"(?m)^INFO: grow long compile_budget=2->4$")
+        self.assertNotIn("INFO: grow short", result.stdout)
+        # 予算のファイルは、起動時の予算の行に、増やした予算の行を追記したものになる。
+        self.assertEqual(records["long"]["budget_file_text"], "2\n4\n")
+        self.assertEqual(records["short"]["budget_file_text"], "2\n")
+
+    def test_no_grow_while_app_waits_for_dependency(self):
+        # b が終わっても、依存の完了を待つ c が残るため、a の予算を増やさない。
+        self.create_app("a", duration=2.5)
+        self.create_app("b", duration=0.3)
+        self.create_app("c", deps=("a",), duration=0.3)
+        result = self.run_runner(
+            ["--app-deps", "--progress", "--app-compile-budget", "4", "4", "default", "a", "b", "c"]
+        )
+        records = self.read_records(["a", "b", "c"])
+        self.assertNotIn("INFO: grow", result.stdout)
+        self.assertEqual(records["a"]["budget_file_text"], "2\n")
+        # c は、a と b が返した予算のすべてを受けて起動する。
+        self.assertEqual(records["c"]["budget"], "4")
+        _, max_budget = peak_usage(records.values())
+        self.assertLessEqual(max_budget, 4)
+
+    def test_grow_splits_evenly_and_gives_remainder_to_earlier_apps(self):
+        # 予算 8 を 4 つに 2 ずつ割り振り、w が返した 2 を走っている 3 つに分ける。
+        # 均等に分けると 0 ずつで、端数の 2 を先に起動した x と y へ 1 ずつ渡す。
+        names = ["x", "y", "z", "w"]
+        for name in names:
+            self.create_app(name, duration=0.3 if name == "w" else 3.0)
+        result = self.run_runner(
+            ["--app-deps", "--progress", "--app-compile-budget", "8", "4", "default", *names]
+        )
+        records = self.read_records(names)
+        self.assertEqual([records[n]["budget"] for n in names], ["2", "2", "2", "2"])
+        self.assertRegex(result.stdout, r"(?m)^INFO: grow x compile_budget=2->3$")
+        self.assertRegex(result.stdout, r"(?m)^INFO: grow y compile_budget=2->3$")
+        self.assertNotIn("INFO: grow z", result.stdout)
+        self.assertEqual(records["x"]["budget_file_text"], "2\n3\n")
+        self.assertEqual(records["z"]["budget_file_text"], "2\n")
+
+    def test_grow_respects_cap(self):
+        # 予算 10 を 4、3、3 に割り振り、z が返した 3 を x と y に分ける。
+        # 均等に分けると x に 2、y に 1 だが、上限 5 の x には 1 だけ渡し、残りの 1 を y へ回す。
+        names = ["x", "y", "z"]
+        for name in names:
+            self.create_app(name, duration=0.3 if name == "z" else 3.0)
+        result = self.run_runner(
+            [
+                "--app-deps", "--progress",
+                "--app-compile-budget", "10", "--app-compile-budget-cap", "5",
+                "3", "default", *names,
+            ]
+        )
+        records = self.read_records(names)
+        self.assertEqual([records[n]["budget"] for n in names], ["4", "3", "3"])
+        self.assertRegex(result.stdout, r"(?m)^INFO: grow x compile_budget=4->5$")
+        self.assertRegex(result.stdout, r"(?m)^INFO: grow y compile_budget=3->5$")
+        self.assertEqual(records["x"]["budget_file_text"], "4\n5\n")
+        self.assertEqual(records["y"]["budget_file_text"], "3\n5\n")
+
+    def test_grow_skips_apps_at_cap(self):
+        # 上限に達した app には渡さず、空いた予算は使われないまま残る。
+        self.create_app("big", duration=2.5)
+        self.create_app("small", duration=0.3)
+        result = self.run_runner(
+            [
+                "--app-deps", "--progress",
+                "--app-compile-budget", "6", "--app-compile-budget-cap", "3",
+                "2", "default", "big", "small",
+            ]
+        )
+        records = self.read_records(["big", "small"])
+        self.assertEqual(records["big"]["budget"], "3")
+        self.assertNotIn("INFO: grow", result.stdout)
+        self.assertEqual(records["big"]["budget_file_text"], "3\n")
+
+    @unittest.skipIf(os.name == "nt", "子プロセスの残りの表示は Linux だけで行う")
+    def test_done_reports_remaining_children(self):
+        app_dir = self.root / "bg"
+        app_dir.mkdir()
+        # make の終了後も残る子プロセス (sleep) を、app のプロセス グループの中に作る。
+        (app_dir / "makefile").write_text(
+            "SHELL := /bin/bash\n.PHONY: default\ndefault:\n\t@(sleep 2 &)\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        result = self.run_runner(
+            ["--app-deps", "--progress", "--app-compile-budget", "2", "2", "default", "bg"]
+        )
+        self.assertRegex(
+            result.stdout,
+            r"(?m)^INFO: done \[1/1\] bg rc=0 elapsed=\d{2}:\d{2} children=remaining\[\d+:sleep\]$",
+        )
+
+    def test_invalid_cap_options_exit_2(self):
+        self.create_app("inv")
+        cases = [
+            ["--app-deps", "--app-compile-budget", "4", "--app-compile-budget-cap", "0", "2", "default", "inv"],
+            ["--app-deps", "--app-compile-budget", "4", "--app-compile-budget-cap", "x", "2", "default", "inv"],
+            ["--app-deps", "--app-compile-budget-cap", "4", "2", "default", "inv"],
+        ]
+        for args in cases:
+            result = self.run_runner(args, check=False)
+            self.assertEqual(result.returncode, 2, f"args={args}\n{result.stdout}")
+            self.assertIn("ERROR:", result.stdout)
 
 
 class ParallelResolutionTest(unittest.TestCase):
@@ -345,6 +467,7 @@ inspect:
 	printf 'msbuild_jobs=%s\\n' "$$msbuild_jobs"; \\
 	printf 'parallel_user_explicit=%s\\n' "$$parallel_user_explicit"; \\
 	printf 'app_budget_args=%s\\n' "$$app_budget_args"; \\
+	printf 'parallel_make_args=%s\\n' "$$parallel_make_args"; \\
 	printf 'has_jobs_eff=%s\\n' "$${{JOBS_EFFECTIVE+x}}"; \\
 	printf 'has_cl_mp=%s\\n' "$${{MAKEFW_CL_MP_JOBS+x}}"; \\
 	printf 'has_msbuild=%s\\n' "$${{MAKEFW_MSBUILD_JOBS+x}}"; \\
@@ -420,11 +543,107 @@ inspect:
             extra_env={"MAKEFW_CPU_BUDGET": "8", "MAKEFW_APP_BUILD_JOBS": "2"},
         )
         self.assertEqual(parsed["parallel_user_explicit"], "")
-        self.assertEqual(parsed["app_budget_args"], "--app-compile-budget 4")
+        self.assertEqual(parsed["app_budget_args"], "--app-compile-budget 4 --app-compile-budget-cap 8")
         self.assertEqual(parsed["has_jobs_eff"], "")
         self.assertEqual(parsed["has_cl_mp"], "")
         self.assertEqual(parsed["has_msbuild"], "")
         self.assertEqual(parsed["has_cpu_budget"], "x")
+
+    def test_app_compile_budget_cap_by_os(self):
+        # Linux は make の並列度の上限 8。Windows は make の並列度の上限と /MP の上限 16 の積。
+        for target_os, cpu, cap in (("Linux", "72", 8), ("Windows_NT", "8", 4 * 16), ("Windows_NT", "72", 12 * 16)):
+            _, parsed = self.eval_make(args=[f"OS={target_os}"], extra_env={"MAKEFW_CPU_BUDGET": cpu})
+            self.assertTrue(
+                parsed["app_budget_args"].endswith(f" --app-compile-budget-cap {cap}"),
+                f"os={target_os}, cpu={cpu}: {parsed['app_budget_args']}",
+            )
+
+    def write_budget_file(self, content):
+        path = self.root / "node.budget"
+        path.write_bytes(content.encode("utf-8"))
+        return path
+
+    def eval_with_budget_file(self, content, args=("OS=Linux",), app_budget="1"):
+        env = {"MAKEFW_CPU_BUDGET": "16", "MAKEFW_APP_COMPILE_BUDGET": app_budget}
+        if content is None:
+            env["MAKEFW_APP_COMPILE_BUDGET_FILE"] = (self.root / "missing.budget").as_posix()
+        else:
+            env["MAKEFW_APP_COMPILE_BUDGET_FILE"] = self.write_budget_file(content).as_posix()
+        _, parsed = self.eval_make(args=list(args), extra_env=env)
+        return parsed
+
+    def test_budget_file_uses_last_valid_line(self):
+        cases = [
+            ("1\n4\n", "4"),
+            # 改行で終わらない最後の行は、書き込みの途中として読み飛ばす。
+            ("1\n4\n6", "4"),
+            ("2\n", "2"),
+            # 形式が正しくない行は読み飛ばし、その前の正しい行を使う。
+            ("3\nabc\n", "3"),
+            ("3\n0\n07\n5x\n\n", "3"),
+            # 正しい行がない場合は MAKEFW_APP_COMPILE_BUDGET を使う。
+            ("abc\n", "1"),
+            ("5", "1"),
+            ("", "1"),
+            # ファイルがない場合も MAKEFW_APP_COMPILE_BUDGET を使う。
+            (None, "1"),
+        ]
+        for content, expected in cases:
+            parsed = self.eval_with_budget_file(content)
+            self.assertEqual(parsed["compile_budget"], expected, f"content={content!r}")
+            self.assertEqual(parsed["jobs"], expected, f"content={content!r}")
+
+    def test_budget_file_overrides_values_inherited_from_parent_make(self):
+        # 予算 1 で起動した app の子の make は、-j1 と、起動時の予算から解決した値を引き継ぐ。
+        # ジョブ サーバーを持たないため、予算のファイルを読み直し、増えた予算から並列度を解決し直す。
+        inherited = ["-j1", "JOBS_EFFECTIVE=1", "MAKEFW_CL_MP_JOBS=1", "MAKEFW_MSBUILD_JOBS=1"]
+        linux = self.eval_with_budget_file("1\n4\n", args=["OS=Linux", *inherited])
+        self.assertEqual(linux["compile_budget"], "4")
+        self.assertEqual(linux["jobs"], "4")
+        self.assertTrue(linux["parallel_make_args"].startswith("-j4 JOBS_EFFECTIVE=4 "), linux)
+
+        windows = self.eval_with_budget_file("1\n6\n", args=["OS=Windows_NT", *inherited])
+        # CPU 16 の Windows の make の並列度は min(ceil(sqrt(32)), 12, 6) = 6、/MP は floor(6 / 6) = 1。
+        self.assertEqual(windows["compile_budget"], "6")
+        self.assertEqual(windows["jobs"], "6")
+        self.assertEqual(windows["cl_jobs"], "1")
+        self.assertTrue(windows["parallel_make_args"].startswith("-j6 JOBS_EFFECTIVE=6 "), windows)
+
+        windows_mp = self.eval_with_budget_file("1\n8\n", args=["OS=Windows_NT", "MAKEFW_CPU_BUDGET=4", *inherited])
+        # CPU 4 の Windows の make の並列度は min(ceil(sqrt(8)), 12, 8) = 3、/MP と -m は floor(8 / 3) = 2。
+        self.assertEqual(windows_mp["jobs"], "3")
+        self.assertEqual(windows_mp["cl_jobs"], "2")
+        self.assertEqual(windows_mp["msbuild_jobs"], "2")
+
+        # 増えていない場合は、引き継いだ値と同じ並列度になる。
+        same = self.eval_with_budget_file("1\n", args=["OS=Linux", *inherited])
+        self.assertEqual(same["jobs"], "1")
+        self.assertEqual(same["cl_jobs"], "1")
+
+    def test_budget_file_is_not_read_under_jobserver(self):
+        # ジョブ サーバーを持つ make は、上位の make の並列度の中で動くため読み直さない。
+        parsed = self.eval_with_budget_file("2\n4\n", args=["OS=Linux", "-j2"], app_budget="2")
+        self.assertEqual(parsed["compile_budget"], "2")
+        self.assertEqual(parsed["jobs"], "2")
+
+    def test_budget_file_requires_app_compile_budget(self):
+        # MAKEFW_APP_COMPILE_BUDGET がない (runner が割り振っていない) 場合は読まない。
+        path = self.write_budget_file("4\n")
+        _, parsed = self.eval_make(
+            args=["OS=Linux"],
+            extra_env={"MAKEFW_CPU_BUDGET": "16", "MAKEFW_APP_COMPILE_BUDGET_FILE": path.as_posix()},
+        )
+        self.assertEqual(parsed["compile_budget"], "8")
+
+    def test_invalid_app_compile_budget_is_checked_before_budget_file(self):
+        path = self.write_budget_file("4\n")
+        res, _ = self.eval_make(
+            args=["OS=Linux"],
+            extra_env={"MAKEFW_APP_COMPILE_BUDGET": "abc", "MAKEFW_APP_COMPILE_BUDGET_FILE": path.as_posix()},
+            check=False,
+        )
+        self.assertEqual(res.returncode, 2, res.stdout)
+        self.assertIn("MAKEFW_APP_COMPILE_BUDGET must be a positive integer", res.stdout)
 
     def test_property_all_cpus_and_budgets_stay_within_budget(self):
         # _parallel.mk の _MAKEFW_RESOLVE_PARALLEL_SHELL を各 (OS, CPU, b) で実際に make 評価する。
