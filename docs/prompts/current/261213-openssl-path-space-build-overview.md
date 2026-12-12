@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-13 08:18:27 JST
+最終更新日時: 2026-12-13 08:38:13 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 上流文書: 推進計画 `../../../../../app/general/docs/prompts/current/261211-remaining-backlog-plan-overview.md` (全体管理文書、案件 P05)、`../../../../../app/general/docs/prompts/current/261211-remaining-backlog-plan-design.md` (最終仕様)。対策元の残課題一覧 `261205-path-space-doc-alignment-remaining-backlog.md` の BL-001。いずれも削除されている場合があります。
@@ -17,7 +17,7 @@
 
 検討用 Markdown の版: 1
 
-状態: 実施中
+状態: 成果物の承認待ち (第 3 ゲートは全案件の完了時にまとめて提示)
 
 ## 作業 WBS と進捗管理
 
@@ -38,12 +38,12 @@
     - ✅ 3.1. `261213-openssl-path-space-build-design.md` の作成 (対策元の残課題一覧へ確定方針と状態を反映)
     - ✅ 3.2. 最終仕様における受入条件と整合性の確認
     - ✅ 3.3. 対話セッションにおける最終仕様の承認の受付 (第 2 ゲート)
-- 🚫 4. 承認された最終仕様に従った作業の実施 (対象は最終仕様で確定する。想定は `app/openssl/bin_internal/build_openssl.py`、`app/openssl/bin_test/test_build_openssl.py`、`app/openssl/README.md`、`framework/makefw/docs/path-restrictions.md`)
+- ✅ 4. 承認された最終仕様に従った作業の実施 (対象は最終仕様で確定する。想定は `app/openssl/bin_internal/build_openssl.py`、`app/openssl/bin_test/test_build_openssl.py`、`app/openssl/README.md`、`framework/makefw/docs/path-restrictions.md`)
     - ✅ 4.1. 対象成果物の変更
     - ✅ 4.2. Linux での局所テスト (`app/openssl` の `make` と `make test`、`bin_test` のテスト、空白を含む場所への複製でのビルド) と `.warn` の確認
-    - 🚫 4.3. Windows/MSVC での確認 (c-mod-sub-win。複製での確認を依頼済み、結果待ち) ← **CURRENT**
-    - ⏸️ 4.4. 簡易 ADR の最終確認と、残課題一覧の再構築と整理、対策元の残課題一覧の最終状態の更新
-- ⏸️ 5. 成果物の承認の受付 (第 3 ゲート。推進計画の方針で、全案件の完了時にまとめて提示)
+    - ✅ 4.3. Windows/MSVC での確認 (c-mod-sub-win)
+    - ✅ 4.4. 簡易 ADR の最終確認と、残課題一覧の再構築と整理、対策元の残課題一覧の最終状態の更新 (残課題はなく、当該作業の残課題一覧は作成しません)
+- 🚫 5. 成果物の承認の受付 (第 3 ゲート。推進計画の方針で、全案件の完了時にまとめて提示) ← **CURRENT**
     - ⏸️ 5.1. 成果物・検証結果・残課題の提示
     - ⏸️ 5.2. 対話セッションにおける成果物の承認の受付
 
@@ -105,6 +105,7 @@ Table: 案件の進行記録
 | 2026-12-13 08:11 | 第 2 ゲートの通過 | ユーザーが最終仕様を承認 (「P05 の最終仕様を承認します。」)。対象成果物の変更に着手 |
 | 2026-12-13 08:18 | 対象成果物の変更 | `build_openssl.py` の空白の拒否をなくし、Configure の起動時だけ `--config` を作業ディレクトリからの相対パスにしました (成果物の識別と再 Configure の判定は絶対パスの引数のまま)。単体テスト、`app/openssl/README.md`、`path-restrictions.md` を改めました。`path-restrictions.md` は、汎用層から個別の app を参照しない規則 (AGENTS.md) に従い app を名指しせず、空白を扱えることは `app/openssl/README.md` に記載しました |
 | 2026-12-13 08:18 | Linux での確認と Windows への依頼 | 下記の検証を終え、c-mod-sub-win に Windows での確認の前提となるリポジトリの状態の報告を依頼しました |
+| 2026-12-13 08:38 | Windows での確認と作業の完了 | c-mod-sub-win の確認で、空白を含む場所への複製での `make` と `make test` が成功しました。残課題はなく、対策元の F17 BL-001 を対応済みにしました。第 3 ゲートは推進計画の方針で全案件の完了時にまとめて提示します |
 
 ## 反映と検証の記録
 
@@ -114,4 +115,6 @@ Table: 案件の進行記録
 | 通常の場所での `make` と `make test` (Linux) | 成功。内容のある `.warn` はありません |
 | 空白を含む場所への複製での `make` と `make test` (Linux) | `gen/` を消して展開から実行し、成功 (`make` 48 秒)。Configure には `--config=../../shlib-variant.conf` と、空白を含む `--prefix`、`--openssldir` が渡りました。2 回目の `make` はビルドを省略し、再 Configure は起きませんでした。内容のある `.warn` はありません |
 | `text_style_jp.py` (`app/openssl/README.md`、`path-restrictions.md`) | 指摘なし |
-| 空白を含む場所への複製での `make` と `make test` (Windows) | 未実施 (c-mod-sub-win に依頼済み) |
+| 空白を含む場所への複製での `make` と `make test` (Windows) | c-mod-sub-win が `gen` を消して実行し、成功しました。`make` 798 秒、`make test` 39 秒 (mockOpensslTest 3 件が成功)。Configure には `--config=../../shlib-variant.conf` と、空白を含む `--prefix`、`--openssldir` が渡りました。2 回目の `make` はビルドを省略し、再 Configure は起きませんでした。`.warn` ファイルはありません。ビルドのログの警告は `ms\uplink.c(92)` の C4311 の 2 行で、変更前と同じです |
+| 単体テスト (Windows、リポジトリ側) | 34 件 (Linux 専用の 2 件はスキップ) が成功し、`EncodingWarning` は出ませんでした |
+| 最終仕様との差異 | `framework/makefw/docs/path-restrictions.md` は、汎用層から個別の app を参照しない規則 (AGENTS.md) に従い、`app/openssl` を名指しせず、外部のビルド処理を持つ app が空白を扱えるようにして app の文書に記載する、という記載にしました。`app/openssl` が空白を扱えることは `app/openssl/README.md` に記載しました。第 3 ゲートで確認を受けます |
