@@ -41,7 +41,7 @@
 - 🚫 4. 承認された最終仕様に従った作業の実施 (対象は最終仕様で確定する。想定は `app/openssl/bin_internal/build_openssl.py`、`app/openssl/bin_test/test_build_openssl.py`、`app/openssl/README.md`、`framework/makefw/docs/path-restrictions.md`)
     - ✅ 4.1. 対象成果物の変更
     - ✅ 4.2. Linux での局所テスト (`app/openssl` の `make` と `make test`、`bin_test` のテスト、空白を含む場所への複製でのビルド) と `.warn` の確認
-    - 🚫 4.3. Windows/MSVC での確認 (c-mod-sub-win。リポジトリの状態の報告待ち) ← **CURRENT**
+    - 🚫 4.3. Windows/MSVC での確認 (c-mod-sub-win。複製での確認を依頼済み、結果待ち) ← **CURRENT**
     - ⏸️ 4.4. 簡易 ADR の最終確認と、残課題一覧の再構築と整理、対策元の残課題一覧の最終状態の更新
 - ⏸️ 5. 成果物の承認の受付 (第 3 ゲート。推進計画の方針で、全案件の完了時にまとめて提示)
     - ⏸️ 5.1. 成果物・検証結果・残課題の提示
@@ -114,5 +114,4 @@ Table: 案件の進行記録
 | 通常の場所での `make` と `make test` (Linux) | 成功。内容のある `.warn` はありません |
 | 空白を含む場所への複製での `make` と `make test` (Linux) | `gen/` を消して展開から実行し、成功 (`make` 48 秒)。Configure には `--config=../../shlib-variant.conf` と、空白を含む `--prefix`、`--openssldir` が渡りました。2 回目の `make` はビルドを省略し、再 Configure は起きませんでした。内容のある `.warn` はありません |
 | `text_style_jp.py` (`app/openssl/README.md`、`path-restrictions.md`) | 指摘なし |
-| 空白を含む場所への複製での `make` と `make test` (Windows) | 未実施 (c-mod-sub-win に依頼予定) |
-
+| 空白を含む場所への複製での `make` と `make test` (Windows) | 未実施 (c-mod-sub-win に依頼済み) |
