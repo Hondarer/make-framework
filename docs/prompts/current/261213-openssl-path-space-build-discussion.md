@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 検討用 Markdown (discussion)
-最終更新日時: 2026-12-13 00:33:16 JST
+最終更新日時: 2026-12-13 08:09:06 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 上流文書: `261213-openssl-path-space-build-overview.md` (全体管理文書)。削除されている場合があります。
@@ -19,7 +19,7 @@
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -53,13 +53,20 @@ variant_config_text_path = Path(os.path.relpath(variant_config, source_root)).as
 
 選択方式: 単一選択
 
-- [ ] A: (推奨) 拒否を外し、`--config` を相対パスで渡す。単体テストと文書を合わせる。
+- [x] A: (推奨) 拒否を外し、`--config` を相対パスで渡す。単体テストと文書を合わせる。
 - [ ] B: 拒否を残し、制限を文書とエラー メッセージで明確にする。
 - [ ] C: 空白を含まない別の作業場所でビルドし、成果物だけを写す。
 - [ ] D: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-13 08:04:42 JST (ファイルの最終保存日時)
+
+**Assessment**
+
+拒否を外し、`--config` を Configure の作業ディレクトリからの相対パスで渡します。単体テストと文書 (`app/openssl/README.md`、`framework/makefw/docs/path-restrictions.md`) を合わせます。
 
 **Recommendation**
 
@@ -71,7 +78,7 @@ variant_config_text_path = Path(os.path.relpath(variant_config, source_root)).as
 
 **Status**
 
-未回答
+解決済み
 
 **Question**
 
@@ -91,12 +98,19 @@ variant_config_text_path = Path(os.path.relpath(variant_config, source_root)).as
 
 選択方式: 単一選択
 
-- [ ] A: (推奨) 単体テストの更新にとどめ、実際のビルドはこの案件の検証として両 OS で確かめて記録する。
+- [x] A: (推奨) 単体テストの更新にとどめ、実際のビルドはこの案件の検証として両 OS で確かめて記録する。
 - [ ] B: 空白を含む場所への複製でビルドする自動テストを加える。
 - [ ] C: その他
 - [ ] X: 意図不明 (詳細な質問内容に再生成すること)
 
 その他の回答 / 補足:
+
+回答者: Tetsuo Honda  
+回答日時: 2026-12-13 08:04:42 JST (ファイルの最終保存日時)
+
+**Assessment**
+
+自動テストは `build_openssl.py` の単体テストの更新にとどめます。空白を含む場所での実際のビルドは、この案件の検証として両 OS で確かめて記録します。
 
 **Recommendation**
 

@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-13 00:33:16 JST
+最終更新日時: 2026-12-13 08:09:06 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 上流文書: 推進計画 `../../../../../app/general/docs/prompts/current/261211-remaining-backlog-plan-overview.md` (全体管理文書、案件 P05)、`../../../../../app/general/docs/prompts/current/261211-remaining-backlog-plan-design.md` (最終仕様)。対策元の残課題一覧 `261205-path-space-doc-alignment-remaining-backlog.md` の BL-001。いずれも削除されている場合があります。
@@ -17,7 +17,7 @@
 
 検討用 Markdown の版: 1
 
-状態: 検討中
+状態: 最終仕様の承認待ち
 
 ## 作業 WBS と進捗管理
 
@@ -25,19 +25,19 @@
 
 凡例: ⏸️ 未着手、🔁️ 実施中、🚫 ブロック中、⚠️ 要注意、✅ 完了。現在取り組んでいる項目の末尾に `← **CURRENT**` を付けます。
 
-- 🚫 1. 検討用 Markdown のための情報収集と質問の実施
+- ✅ 1. 検討用 Markdown のための情報収集と質問の実施
     - ✅ 1.1. 前提条件と要求事項の調査 (kiro-cli (auto)、読み取りだけ。失敗の箇所、OpenSSL の Configure と生成された Makefile の引用、直し方の候補)
     - ✅ 1.2. 空白を含む場所への複製による事前検証 (Linux は kiro-cli (auto)、Windows は c-mod-sub-win。どちらも作業ツリーの外の複製だけ)
     - ✅ 1.3. 確認項目 ([Q-001](261213-openssl-path-space-build-discussion.md#q-001-対応の方針)、[Q-002](261213-openssl-path-space-build-discussion.md#q-002-空白を含む場所でのビルドの自動テスト)) の作成
-    - 🚫 1.4. Q&A ターンごとのユーザー回答の受付と記録 (ユーザーの回答待ち) ← **CURRENT**
-    - ⏸️ 1.5. 回答に基づく前提・制約の検証、簡易 ADR への決定事項の反映、作業 WBS の見直し
-- ⏸️ 2. 前提合意と残懸念の解消 (第 1 ゲート: 最終仕様作成への着手)
-    - ⏸️ 2.1. 全論点に対する未解決事項および質問の解消確認
-    - ⏸️ 2.2. 方針・前提条件の合意確定
-- ⏸️ 3. 最終決定事項 (最終仕様) の作成と承認の受付
-    - ⏸️ 3.1. `261213-openssl-path-space-build-design.md` の作成 (対策元の残課題一覧へ確定方針と状態を反映)
-    - ⏸️ 3.2. 最終仕様における受入条件と整合性の確認
-    - ⏸️ 3.3. 対話セッションにおける最終仕様の承認の受付 (第 2 ゲート)
+    - ✅ 1.4. Q&A ターンごとのユーザー回答の受付と記録
+    - ✅ 1.5. 回答に基づく前提・制約の検証、簡易 ADR への決定事項の反映、作業 WBS の見直し
+- ✅ 2. 前提合意と残懸念の解消 (第 1 ゲート: 最終仕様作成への着手)
+    - ✅ 2.1. 全論点に対する未解決事項および質問の解消確認
+    - ✅ 2.2. 方針・前提条件の合意確定
+- 🚫 3. 最終決定事項 (最終仕様) の作成と承認の受付
+    - ✅ 3.1. `261213-openssl-path-space-build-design.md` の作成 (対策元の残課題一覧へ確定方針と状態を反映)
+    - ✅ 3.2. 最終仕様における受入条件と整合性の確認
+    - 🚫 3.3. 対話セッションにおける最終仕様の承認の受付 (第 2 ゲート) (ユーザーの承認待ち) ← **CURRENT**
 - ⏸️ 4. 承認された最終仕様に従った作業の実施 (対象は最終仕様で確定する。想定は `app/openssl/bin_internal/build_openssl.py`、`app/openssl/bin_test/test_build_openssl.py`、`app/openssl/README.md`、`framework/makefw/docs/path-restrictions.md`)
     - ⏸️ 4.1. 対象成果物の変更
     - ⏸️ 4.2. Linux での局所テスト (`app/openssl` の `make` と `make test`、`bin_test` のテスト、空白を含む場所への複製でのビルド) と `.warn` の確認
@@ -67,30 +67,30 @@
 | 観点 | 状態 | 根拠・関連 Q |
 | --- | --- | --- |
 | 目的・利用者 | 確認済み | 文書が保証する「配置先の半角空白は使える」と、OpenSSL のソースからのビルドの動作を一致させる (F17 BL-001 の本来あるべき姿) |
-| 範囲・境界 | 未解決 | 対応の方針 ([Q-001](261213-openssl-path-space-build-discussion.md#q-001-対応の方針)) |
+| 範囲・境界 | 確認済み | 拒否を外し、`--config` を相対パスで渡す ([Q-001](261213-openssl-path-space-build-discussion.md#q-001-対応の方針)、LADR-001)
 | 入力・根拠 | 確認済み | 失敗の直接の原因は `build_openssl.py` の意図的な拒否だけ。両 OS で、複製による事前検証が成功 |
 | 整合性・依存関係 | 確認済み | OpenSSL のソースを変えない (`app/openssl/AGENTS.md`)。外部のビルド システムを呼ぶ app は `app/openssl` だけで、横展開の対象はない |
 | 実現性・例外 | 確認済み | Linux は `make` が約 45 秒、`make test` 3 件が成功。Windows は `make` が約 13 分、`make test` 3 件が成功。`link.exe` のパスの空白も通った |
-| 受入条件・検証 | 未解決 | 自動テストの範囲 ([Q-002](261213-openssl-path-space-build-discussion.md#q-002-空白を含む場所でのビルドの自動テスト)) |
+| 受入条件・検証 | 確認済み | 自動テストは単体テストの更新にとどめ、実際のビルドは両 OS で確かめて記録する ([Q-002](261213-openssl-path-space-build-discussion.md#q-002-空白を含む場所でのビルドの自動テスト)、LADR-002)
 
 ## 質問一覧
 
 | Q-ID | 論点 | 状態 | 依存・関連 | 反映先の決定 |
 | --- | --- | --- | --- | --- |
-| [Q-001](261213-openssl-path-space-build-discussion.md#q-001-対応の方針) | 対応の方針 | 未回答 | F17 BL-001 | 未定 |
-| [Q-002](261213-openssl-path-space-build-discussion.md#q-002-空白を含む場所でのビルドの自動テスト) | 空白を含む場所でのビルドの自動テスト | 未回答 | Q-001 | 未定 |
+| [Q-001](261213-openssl-path-space-build-discussion.md#q-001-対応の方針) | 対応の方針 | 解決済み | F17 BL-001 | LADR-001 |
+| [Q-002](261213-openssl-path-space-build-discussion.md#q-002-空白を含む場所でのビルドの自動テスト) | 空白を含む場所でのビルドの自動テスト | 解決済み | Q-001 | LADR-002 |
 
 ## 対象成果物と合意版
 
-最終決定事項 (最終仕様) の設計書: `261213-openssl-path-space-build-design.md` (未作成)
+最終決定事項 (最終仕様) の設計書: `261213-openssl-path-space-build-design.md`
 
-検討用 Markdown の合意版 (第 1 ゲート): 未確定
+検討用 Markdown の合意版 (第 1 ゲート): 版 1
 
 最終仕様 (design.md) の合意版 (第 2 ゲート): 未承認
 
-更新予定の成果物: 未確定
+更新予定の成果物: `app/openssl/bin_internal/build_openssl.py`、`app/openssl/bin_test/test_build_openssl.py`、`app/openssl/README.md` (該当があれば)、`framework/makefw/docs/path-restrictions.md`
 
-受入条件: 未確定
+受入条件: 最終仕様の「受入条件と検証」の表 (単体テスト、通常の場所と空白を含む場所での両 OS のビルド、文書の整形の確認)
 
 ## 経緯
 
@@ -101,6 +101,7 @@ Table: 案件の進行記録
 | 2026-12-12 23:54 | 案件の開始 | 推進計画の段階 3 として、P04 と並行で着手。着手前の調査を kiro-cli (auto) に依頼 |
 | 2026-12-13 00:15 | Linux での事前検証 | 空白を含む場所への複製で、拒否を外し `--config` を相対パスにした `build_openssl.py` により、`make` と `make test` が成功 |
 | 2026-12-13 00:33 | Windows での事前検証と質問の作成 | c-mod-sub-win の複製で、同じ変更により `make` (約 13 分) と `make test` が成功。検討用 Markdown の版 1 (Q-001、Q-002) を作成し、対策元の BL-001 を検討中にした |
+| 2026-12-13 08:09 | 回答の検証、第 1 ゲートの通過と最終仕様の作成 | Q-001、Q-002 の回答 (08:04:42 保存、どちらも A) を解決済みにし、簡易 ADR (LADR-001、LADR-002) を作成しました。未解決の Q と観点がないため第 1 ゲートを通過とし、最終仕様 `261213-openssl-path-space-build-design.md` を作成して、第 2 ゲートの承認を依頼しました。対策元の F17 BL-001 を「対応中」にしました |
 
 ## 反映と検証の記録
 
