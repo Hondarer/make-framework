@@ -111,6 +111,10 @@ CodeBlock: PowerShell 7 を使用する場合
 
 makefw は `WIN32_MANIFEST` 変数を使ったマニフェスト埋め込み機能を提供します。MSVC の `link.exe` に `/MANIFEST:EMBED /MANIFESTINPUT:` オプションを指定してリンク時に直接 EXE へ埋め込みます。
 
+マニフェストを埋め込む対象は EXE だけです。DLL のリンク (`LIB_TYPE` が `shared` または `both`) にはマニフェストを埋め込みません。  
+マニフェストを埋め込んだ DLL を 251 文字以上のパスに置くと、依存する実行ファイルが起動できないためです。  
+詳細は [マニフェストを埋め込んだ DLL の起動の制約](path-restrictions.md#マニフェストを埋め込んだ-dll-の起動の制約) を参照してください。
+
 `makepart.mk` に次を追加します。
 
 ```makefile
@@ -158,7 +162,7 @@ CodeBlock: standard.manifest
 
 - 指定の値は `WIN32_MANIFEST = standard` です。
 - `longPathAware` は、レジストリの `LongPathsEnabled` が 1 の場合だけ効きます。0 の環境では、動作は変わりません。
-- マニフェストを埋め込む対象は、`WIN32_MANIFEST` を指定した実行ファイルです。
+- マニフェストを埋め込む対象は、`WIN32_MANIFEST` を指定した EXE です。DLL には埋め込みません。
 
 ## 埋め込み確認方法
 

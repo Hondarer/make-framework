@@ -155,6 +155,10 @@ endif
 #   activeCodePage=UTF-8: argv を含むプロセス全体を UTF-8 モードにする (Win10 1903+)
 #   longPathAware=true: レジストリの LongPathsEnabled が 1 の環境で、長いパスを扱えるようにする
 # 従来の値 utf8 は受け付けず、ビルドを止める
+# DLL のリンクには埋め込まない。マニフェストを埋め込んだ DLL を 251 文字以上のパスに置くと、
+# 依存する実行ファイルがローダーのアクティベーション コンテキスト作成時に 0xC0000106 で失敗する。
+# activeCodePage と longPathAware はプロセス全体の設定であり、EXE のマニフェストだけが効く。
+# see: https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation
 ifdef PLATFORM_WINDOWS
   ifdef WIN32_MANIFEST
     ifeq ($(WIN32_MANIFEST),utf8)
@@ -178,7 +182,8 @@ ifdef PLATFORM_WINDOWS
     ifeq ($(_WIN32_MANIFEST_WIN),)
       _WIN32_MANIFEST_WIN := $(call _makefw_path_abspath,$(_WIN32_MANIFEST_FILE))
     endif
-    LDFLAGS += /MANIFEST:EMBED /MANIFESTINPUT:"$(_WIN32_MANIFEST_WIN)"
+    # EXE のリンク時にだけ使う。_link_objects.mk の _makefw_link_flags で MAKEFW_LINK_KIND を見て追加する
+    _WIN32_MANIFEST_LDFLAGS := /MANIFEST:EMBED /MANIFESTINPUT:"$(_WIN32_MANIFEST_WIN)"
   endif
 endif
 

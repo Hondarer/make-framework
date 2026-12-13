@@ -228,5 +228,146 @@ $(OUTPUT_DIR) $(OBJDIR):
         self.assertFalse((leaf / "linked.json").exists())
 
 
+@unittest.skipIf(os.name == "nt", "[Linux] 記録用の sh と link.exe を /bin/bash と Python で置き換えるため")
+class ManifestEmbedRecipeTest(unittest.TestCase):
+    """WIN32_MANIFEST 指定時に、EXE にはマニフェストが埋め込まれ、DLL には埋め込まれないことを実際のリンク引数で確かめる。"""
+
+    def setUp(self):
+        tools = tempfile.TemporaryDirectory(prefix="makefw-manifest-tools-")
+        self.addCleanup(tools.cleanup)
+        self.tools = Path(tools.name)
+        # シェルの記録
+        shell = self.tools / "record-shell"
+        shell.write_text(
+            '#!/bin/bash\n'
+            'exec /bin/bash "$@"\n', encoding="utf-8")
+        shell.chmod(0o755)
+        # link.exe の代わりに、引数と応答ファイルの内容を linked.json へ記録し、/OUT を作る
+        linker = self.tools / "fake-link"
+        linker.write_text(
+            f"#!{sys.executable}\n"
+            "import json, shlex, sys\n"
+            "args = []\n"
+            "for arg in sys.argv[1:]:\n"
+            "    if arg.startswith('@'):\n"
+            "        with open(arg[1:], encoding='utf-8') as handle:\n"
+            "            for line in handle:\n"
+            "                args += shlex.split(line)\n"
+            "    else:\n"
+            "        args.append(arg)\n"
+            "with open('linked.json', 'w', encoding='utf-8') as handle:\n"
+            "    json.dump({'argv': sys.argv[1:], 'args': args}, handle)\n"
+            "out = [a[5:] for a in args if a.startswith('/OUT:')][0]\n"
+            "open(out, 'w', encoding='utf-8').close()\n", encoding="utf-8")
+        linker.chmod(0o755)
+        # PowerShell の代わり
+        powershell = self.tools / "fake-powershell.py"
+        powershell.write_text(
+            "import sys\n"
+            "data = sys.stdin.read()\n"
+            "if sys.argv[-1].endswith('msvc_format_cmd.ps1'):\n"
+            "    pass\n"
+            "else:\n"
+            "    sys.stdout.write(data)\n", encoding="utf-8")
+        self.shell = shell
+        self.linker = linker
+        self.powershell = powershell
+
+    def prepare(self, block, kind, with_manifest=True):
+        """リンクのテスト用ワークスペースを作る。"""
+        temp = tempfile.TemporaryDirectory(prefix="makefw-manifest-")
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name) / "root"
+        leaf = root / "app/sample/test/src/sampleTest"
+        (leaf / "obj/md").mkdir(parents=True)
+        (leaf / "main.c").write_text("int main(void) { return 0; }\n", encoding="utf-8")
+        (leaf / "obj/md/main.obj").write_text("", encoding="utf-8")
+        # マニフェストの設定
+        manifest_setting = ""
+        if with_manifest:
+            manifest_dir = root / "res/manifests"
+            manifest_dir.mkdir(parents=True)
+            manifest_file = manifest_dir / "standard.manifest"
+            manifest_file.write_text('<?xml version="1.0"?>\n<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"></assembly>\n', encoding="utf-8")
+            manifest_setting = f"WIN32_MANIFEST := standard\nMAKEFW_MANIFEST_DIR := {manifest_dir.as_posix()}\n"
+        ldflags = "/NOLOGO /DEBUG"
+        if kind == "exe":
+            target = "TARGET := sampleTest.exe\nMAKEFW_LINK_KIND := executable\n"
+            libraries = "LIBS :=\nLIBSFILES :=\n"
+        else:
+            target = "TARGET := sample.dll\nLIB_TYPE := shared\nMAKEFW_LINK_KIND := shared\n_DLL_SIDE_CHECK := false\n"
+            libraries = "STATIC_LIBS :=\nDYNAMIC_LIBS :=\n"
+        powershell = f"{shlex.quote(Path(sys.executable).as_posix())} {shlex.quote(self.powershell.as_posix())}"
+        (leaf / "makefile").write_text(f"""SHELL := {self.shell.as_posix()}
+WORKSPACE_DIR := {WORKSPACE.as_posix()}
+MAKEFW_HOME := {MAKEFW.as_posix()}
+include $(MAKEFW_HOME)/makefiles/_path_functions.mk
+PLATFORM_WINDOWS := 1
+MSVC_CRT := shared
+MSVC_CRT_SUBDIR := md
+CONFIG := Debug
+OBJDIR := obj/md
+OUTPUT_DIR := bin
+{target}LD := {self.linker.as_posix()}
+LDFLAGS := {ldflags}
+{manifest_setting}{libraries}MAKEFW_EXTRA_OBJS :=
+LINK_INPUTS :=
+OBJS := obj/md/main.obj
+include $(MAKEFW_HOME)/makefiles/_flags.mk
+MAKEFW_POWERSHELL_COMMAND := {powershell}
+CAPTURE_WARNINGS := "$(SHELL)" "$(MAKEFW_HOME)/bin_internal/capture_warnings.sh"
+_makefw_pack_path_roots = $(subst $(CURDIR),$(call _makefw_encode_path,$(CURDIR)),$(1))
+_relpath = $(call _makefw_decode_path,$(patsubst $(call _makefw_encode_path,$(CURDIR))/%,%,$(call _makefw_pack_path_roots,$(1))))
+_MAKEFW_RECORD_BUILD_INPUT := :
+.DEFAULT_GOAL := $(OUTPUT_DIR)/$(TARGET)
+include $(MAKEFW_HOME)/makefiles/_link_objects.mk
+$(OUTPUT_DIR) $(OBJDIR):
+\tmkdir -p $@
+{block}
+""", encoding="utf-8")
+        return root, leaf
+
+    def make(self, leaf):
+        result = subprocess.run(
+            ["make", "--no-print-directory"], cwd=leaf, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, encoding="utf-8", timeout=120)
+        self.assertEqual(0, result.returncode, result.stdout[-3000:])
+        return result.stdout
+
+    def linked(self, leaf):
+        with open(leaf / "linked.json", encoding="utf-8") as handle:
+            return json.load(handle)
+
+    def test_exe_link_has_manifest_flags(self):
+        """WIN32_MANIFEST 指定時、EXE のリンク引数に /MANIFEST:EMBED と /MANIFESTINPUT が含まれる。"""
+        block = recipe_block(MAKEFW / "makefiles/makesrc_c_cpp.mk", EXE_RULE, "exit $$_rc")
+        root, leaf = self.prepare(block, "exe", with_manifest=True)
+        self.make(leaf)
+        linked = self.linked(leaf)
+        args_str = " ".join(linked["args"])
+        self.assertIn("/MANIFEST:EMBED", args_str, f"EXE のリンク引数に /MANIFEST:EMBED がない: {linked['args']}")
+        self.assertIn("/MANIFESTINPUT:", args_str, f"EXE のリンク引数に /MANIFESTINPUT がない: {linked['args']}")
+        self.assertIn("standard.manifest", args_str, f"EXE のリンク引数に standard.manifest がない: {linked['args']}")
+
+    def test_dll_link_does_not_have_manifest_flags(self):
+        """WIN32_MANIFEST 指定時でも、DLL のリンク引数には /MANIFEST:EMBED と /MANIFESTINPUT が含まれない。"""
+        block = recipe_block(MAKEFW / "makefiles/makelibsrc_c_cpp.mk", DLL_RULE, "exit $$_rc")
+        _, leaf = self.prepare(block, "dll", with_manifest=True)
+        self.make(leaf)
+        linked = self.linked(leaf)
+        args_str = " ".join(linked["args"])
+        self.assertNotIn("/MANIFEST:EMBED", args_str, f"DLL のリンク引数に /MANIFEST:EMBED がある: {linked['args']}")
+        self.assertNotIn("/MANIFESTINPUT:", args_str, f"DLL のリンク引数に /MANIFESTINPUT がある: {linked['args']}")
+
+    def test_exe_without_manifest_setting_has_no_manifest_flags(self):
+        """WIN32_MANIFEST を指定しない場合、EXE のリンク引数にもマニフェストフラグが含まれない。"""
+        block = recipe_block(MAKEFW / "makefiles/makesrc_c_cpp.mk", EXE_RULE, "exit $$_rc")
+        _, leaf = self.prepare(block, "exe", with_manifest=False)
+        self.make(leaf)
+        linked = self.linked(leaf)
+        args_str = " ".join(linked["args"])
+        self.assertNotIn("/MANIFEST:EMBED", args_str, f"EXE のリンク引数に /MANIFEST:EMBED がある: {linked['args']}")
+
+
 if __name__ == "__main__":
     unittest.main()

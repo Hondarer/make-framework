@@ -122,3 +122,34 @@ C:/repos/<project-name>/
 C:/dev/<project-name>/
 C:/Users/<username>/repos/<project-name>/
 ```
+
+## マニフェストを埋め込んだ DLL の起動の制約
+
+Windows では、マニフェストを埋め込んだ DLL の完全なパスが 251 文字以上になると、その DLL に依存する実行ファイルが起動できません。
+
+### 観測した動作
+
+Windows 10 26H2 (build 26300)、`LongPathsEnabled=1` の環境で、次の条件のいずれも満たすとき、子プロセスが `0xC0000106` (`STATUS_NAME_TOO_LONG`) で終了しました。
+
+- マニフェストを埋め込んだ DLL の完全なパスが 251 文字以上
+- 実行ファイルを `lpApplicationName` に接頭辞 (`\\?\`) なしのパスで起動
+
+ローダーは DLL の探索とマップに成功した後、DLL に埋め込まれたマニフェスト (`RT_MANIFEST`) のアクティベーション コンテキストを作る段で失敗します。ローダーの記録には `SXS: BasepCreateActCtx() Calling csrss server failed` と残ります。
+
+失敗の境界は DLL の完全なパスの長さであり、実行ファイルのパスの長さや、実行ファイルのマニフェストの有無は結果を変えません。
+
+### makefw の対策
+
+makefw は、マニフェストを EXE のリンクだけに埋め込み、DLL のリンク (`LIB_TYPE` が `shared` または `both`) には埋め込みません。  
+`activeCodePage` と `longPathAware` はプロセス全体の設定であり、Microsoft の文書は、どちらもアプリケーション (EXE) のマニフェストに書く設定として説明しています。
+
+makefw でビルドした DLL は、マニフェストを埋め込まないため、251 文字以上のパスに置いても起動できます。
+
+### 第三者が配布するマニフェスト入りの DLL の回避策
+
+第三者が配布する DLL にマニフェストが埋め込まれている場合、次のいずれかで回避できます。
+
+- `lpApplicationName` に `\\?\` 付きのパスを渡す
+- DLL を短いパスに置き、`PATH` または `SetDllDirectory` で解決させる
+
+see: https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation
