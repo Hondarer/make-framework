@@ -129,7 +129,7 @@ Windows では、マニフェストを埋め込んだ DLL の完全なパスが 
 
 ### 観測した動作
 
-Windows 10 26H2 (build 26300)、`LongPathsEnabled=1` の環境で、次の条件のいずれも満たすとき、子プロセスが `0xC0000106` (`STATUS_NAME_TOO_LONG`) で終了しました。
+Windows 11 26H2 (ビルド 26300)、`LongPathsEnabled=1` の環境で、次の条件のいずれも満たすとき、子プロセスが `0xC0000106` (`STATUS_NAME_TOO_LONG`) で終了しました。
 
 - マニフェストを埋め込んだ DLL の完全なパスが 251 文字以上
 - 実行ファイルを `lpApplicationName` に接頭辞 (`\\?\`) なしのパスで起動
