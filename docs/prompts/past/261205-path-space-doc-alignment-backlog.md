@@ -5,7 +5,7 @@
 最終更新エージェント: claude code (Opus 5.5) / セッション ID: session_01KJc53R2XfgT46ezF35ydEq
 稼働 OS: Linux (WSL)
 上流文書: `261205-path-space-doc-alignment-overview.md` (全体管理文書)、`261205-path-space-doc-alignment-discussion.md` (検討用 Markdown)、`261205-path-space-doc-alignment-lightadr.md` (簡易 ADR)、`261205-path-space-doc-alignment-design.md` (最終仕様)。いずれも削除されている場合があります。
-下流文書: この残課題一覧を対策する継続作業が開始された場合は、その全体管理文書・検討用 Markdown・最終仕様・残課題一覧のパスを追記します。未作成の場合や、削除されている場合があります。 未着手の BL-001 は `../current/261205-path-space-doc-alignment-remaining-backlog.md` へ移管しました。
+下流文書: この残課題一覧を対策する継続作業が開始された場合は、その全体管理文書・検討用 Markdown・最終仕様・残課題一覧のパスを追記します。未作成の場合や、削除されている場合があります。 未着手の BL-001 は `261205-path-space-doc-alignment-remaining-backlog.md` へ移管しました。
 再開手順: このファイルを開いたエージェントは、作業の前に agree-before-implement スキルを読み込んでください。「整理状態」が「随時追記中」であれば、案件の作業中です。気付いた事項を追記し、第 3 ゲートの前に文書を再構築して整理します。
 -->
 
@@ -25,7 +25,7 @@
 
 | 課題 ID | 題名 | 区分 | 優先度 / 影響度 | 状態 |
 | --- | --- | --- | --- | --- |
-| BL-001 | 半角空白を含む場所では、`app/openssl` の OpenSSL をソースからビルドできない | 作業中摘出 | 低 | 移管済 (`../current/261205-path-space-doc-alignment-remaining-backlog.md` の BL-001) |
+| BL-001 | 半角空白を含む場所では、`app/openssl` の OpenSSL をソースからビルドできない | 作業中摘出 | 低 | 移管済 (`261205-path-space-doc-alignment-remaining-backlog.md` の BL-001) |
 
 ## BL-001 半角空白を含む場所では、app/openssl の OpenSSL をソースからビルドできない
 

@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 全体管理文書 (overview)
-最終更新日時: 2026-12-13 08:38:13 JST
+最終更新日時: 2026-12-13 23:26:26 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 上流文書: 推進計画 `../../../../../app/general/docs/prompts/current/261211-remaining-backlog-plan-overview.md` (全体管理文書、案件 P05)、`../../../../../app/general/docs/prompts/current/261211-remaining-backlog-plan-design.md` (最終仕様)。対策元の残課題一覧 `261205-path-space-doc-alignment-remaining-backlog.md` の BL-001。いずれも削除されている場合があります。
@@ -17,7 +17,7 @@
 
 検討用 Markdown の版: 1
 
-状態: 成果物の承認待ち (第 3 ゲートは全案件の完了時にまとめて提示)
+状態: 完了 (2026-12-13 23:26 に成果物の承認を受領)
 
 ## 作業 WBS と進捗管理
 
@@ -43,13 +43,13 @@
     - ✅ 4.2. Linux での局所テスト (`app/openssl` の `make` と `make test`、`bin_test` のテスト、空白を含む場所への複製でのビルド) と `.warn` の確認
     - ✅ 4.3. Windows/MSVC での確認 (c-mod-sub-win)
     - ✅ 4.4. 簡易 ADR の最終確認と、残課題一覧の再構築と整理、対策元の残課題一覧の最終状態の更新 (残課題はなく、当該作業の残課題一覧は作成しません)
-- 🚫 5. 成果物の承認の受付 (第 3 ゲート。推進計画の方針で、全案件の完了時にまとめて提示) ← **CURRENT**
-    - ⏸️ 5.1. 成果物・検証結果・残課題の提示
-    - ⏸️ 5.2. 対話セッションにおける成果物の承認の受付
+- ✅ 5. 成果物の承認の受付 (第 3 ゲート。推進計画の方針で、全案件の完了時にまとめて提示)
+    - ✅ 5.1. 成果物・検証結果・残課題の提示
+    - ✅ 5.2. 対話セッションにおける成果物の承認の受付
 
 ## 対象と参照資料
 
-対象成果物: 対策元の残課題一覧 F17 (`framework/makefw/docs/prompts/current/261205-path-space-doc-alignment-remaining-backlog.md`) の BL-001「空白を含む配置先で、OpenSSL をソースからビルドできない」の対策。
+対象成果物: 対策元の残課題一覧 F17 (`framework/makefw/docs/prompts/past/261205-path-space-doc-alignment-remaining-backlog.md`) の BL-001「空白を含む配置先で、OpenSSL をソースからビルドできない」の対策。
 
 今回の対象範囲: BL-001 の 1 件。変更するリポジトリは推進計画のとおり `app/openssl` と、文書の記載を合わせる場合の `framework/makefw` です。OpenSSL のソース (外部の配布物) は変更しません。
 
@@ -106,6 +106,7 @@ Table: 案件の進行記録
 | 2026-12-13 08:18 | 対象成果物の変更 | `build_openssl.py` の空白の拒否をなくし、Configure の起動時だけ `--config` を作業ディレクトリからの相対パスにしました (成果物の識別と再 Configure の判定は絶対パスの引数のまま)。単体テスト、`app/openssl/README.md`、`path-restrictions.md` を改めました。`path-restrictions.md` は、汎用層から個別の app を参照しない規則 (AGENTS.md) に従い app を名指しせず、空白を扱えることは `app/openssl/README.md` に記載しました |
 | 2026-12-13 08:18 | Linux での確認と Windows への依頼 | 下記の検証を終え、c-mod-sub-win に Windows での確認の前提となるリポジトリの状態の報告を依頼しました |
 | 2026-12-13 08:38 | Windows での確認と作業の完了 | c-mod-sub-win の確認で、空白を含む場所への複製での `make` と `make test` が成功しました。残課題はなく、対策元の F17 BL-001 を対応済みにしました。第 3 ゲートは推進計画の方針で全案件の完了時にまとめて提示します |
+| 2026-12-13 23:26 | 成果物の承認 | ユーザーの指示 (「P01,03,05,公開ヘッダーの Doxygen の棚卸し は承認。pastに移せる案件はpastに移動して。」、2026-12-13 23:26:26 JST に受領) で成果物が承認され、第 3 ゲートを通過しました |
 
 ## 反映と検証の記録
 
