@@ -196,7 +196,7 @@ CodeBlock: dumpbin でマニフェスト リソースを確認
 
   CodeBlock: 元のマニフェストと合わせて埋め込む例
 
-- `mt.exe` は、長いパスにあるファイルに対して使わないでください。長いパスにあるファイルを開けない場合があります。
+- `mt.exe -outputresource` は、長いパス (`MAX_PATH` 以上) にある実行ファイルに対して使わないでください。`\\?\` を付けても、マニフェストの書き込みがエラー `c101008d` で失敗します。マニフェストの取り出し (`-inputresource`) と、長いパスにあるマニフェストの読み込み (`-manifest`) は行えます。
 - 組み込んだ後は、`mt.exe -inputresource` や `dumpbin` でマニフェストを取り出し、`activeCodePage` と `longPathAware` の両方が残っていることを確かめてください。
 
 ## まとめ
