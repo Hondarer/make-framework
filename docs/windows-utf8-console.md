@@ -32,7 +32,7 @@ Windows 10 1903 以降では、アプリケーション マニフェストに `a
 </assembly>
 ```
 
-CodeBlock: utf8_manifest.manifest
+CodeBlock: activeCodePage だけを宣言するマニフェスト
 
 `activeCodePage=UTF-8` の主な効果は次のとおりです。
 
@@ -114,13 +114,13 @@ makefw は `WIN32_MANIFEST` 変数を使ったマニフェスト埋め込み機�
 `makepart.mk` に次を追加します。
 
 ```makefile
-# Windows EXE に activeCodePage=UTF-8 マニフェストを埋め込む
-WIN32_MANIFEST = utf8
+# Windows EXE に既定のマニフェストを埋め込む
+WIN32_MANIFEST = standard
 ```
 
 CodeBlock: makepart.mk への追加例
 
-`utf8` キーワードを指定すると、makefw 付属の `makefiles/utf8_manifest.manifest` が自動的に使用されます。独自のマニフェスト ファイルを使う場合はパスを直接指定します。
+`standard` キーワードを指定すると、makefw 付属の `makefiles/standard.manifest` が自動的に使用されます。従来の値 `utf8` は受け付けず、指定するとビルドがエラーで止まります。独自のマニフェスト ファイルを使う場合はパスを直接指定します。
 
 ```makefile
 WIN32_MANIFEST = path/to/custom.manifest
@@ -133,10 +133,32 @@ CodeBlock: カスタム マニフェストを指定する場合
 Windows ビルド時に `_flags.mk` が LDFLAGS を次のように拡張します。
 
 ```text
-link.exe /NOLOGO /SUBSYSTEM:CONSOLE /MANIFEST:EMBED /MANIFESTINPUT:C:\...\utf8_manifest.manifest ...
+link.exe /NOLOGO /SUBSYSTEM:CONSOLE /MANIFEST:EMBED /MANIFESTINPUT:C:\...\standard.manifest ...
 ```
 
 `/MANIFEST:EMBED` を使うと、`link.exe` は自動生成する互換性マニフェストと `/MANIFESTINPUT:` のファイルをマージして EXE に埋め込みます。
+
+### 既定のマニフェストの内容
+
+`standard.manifest` は、UTF-8 と長いパスの 2 つを宣言します。
+
+```xml
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
+      <longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware>
+    </windowsSettings>
+  </application>
+</assembly>
+```
+
+CodeBlock: standard.manifest
+
+- 指定の値は `WIN32_MANIFEST = standard` です。
+- `longPathAware` は、レジストリの `LongPathsEnabled` が 1 の場合だけ効きます。0 の環境では、動作は変わりません。
+- マニフェストを埋め込む対象は、`WIN32_MANIFEST` を指定した実行ファイルです。
 
 ## 埋め込み確認方法
 
@@ -156,7 +178,26 @@ dumpbin /MANIFESTRESOURCE send.exe
 
 CodeBlock: dumpbin でマニフェスト リソースを確認
 
-出力に `activeCodePage` と `UTF-8` が含まれていれば成功です。
+出力に `activeCodePage` と `UTF-8`、`longPathAware` と `true` が含まれていれば成功です。両方の要素が残っていることを確かめてください。
+
+## 独自のマニフェストと mt.exe の注意
+
+### 独自のマニフェストを使う場合
+
+独自のマニフェストには、`activeCodePage` と `longPathAware` の両方を書いてください。片方だけを書くと、書かなかった宣言は有効になりません。
+
+### mt.exe を使う場合
+
+- `mt.exe -outputresource` を単独で使うと、実行ファイルに埋め込まれている既存のマニフェストが、指定したマニフェストで置き換わります。既存の宣言を残して結合する場合は、`-manifest` に元のマニフェストと追加するマニフェストを合わせて指定してください。
+
+  ```bat
+  mt.exe -manifest original.manifest added.manifest -outputresource:send.exe;#1
+  ```
+
+  CodeBlock: 元のマニフェストと合わせて埋め込む例
+
+- `mt.exe` は、長いパスにあるファイルに対して使わないでください。長いパスにあるファイルを開けない場合があります。
+- 組み込んだ後は、`mt.exe -inputresource` や `dumpbin` でマニフェストを取り出し、`activeCodePage` と `longPathAware` の両方が残っていることを確かめてください。
 
 ## まとめ
 
@@ -169,7 +210,7 @@ Table: Windows コンソールの UTF-8 対応策とその役割
 | `SetConsoleOutputCP(CP_UTF8)` | 接続先コンソールの出力コード ページを UTF-8 にします。 |
 | `ENABLE_VIRTUAL_TERMINAL_PROCESSING` | ANSI エスケープ シーケンスによる色やカーソル制御を有効化します。 |
 
-推奨構成は、`WIN32_MANIFEST = utf8` で UTF-8 マニフェストを埋め込み、コンソール アプリケーションの開始時に `cplat_console_init()` を呼び出すことです。
+推奨構成は、`WIN32_MANIFEST = standard` で既定のマニフェストを埋め込み、コンソール アプリケーションの開始時に `cplat_console_init()` を呼び出すことです。
 
 ## 参考リンク
 

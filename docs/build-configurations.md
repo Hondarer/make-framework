@@ -143,7 +143,7 @@ makefw のテンプレートとスクリプトは、テストの有無にかか�
 すべての app の `make` と `make test` の署名に、`framework/makefw` の次の入力を含めます。  
 コンパイル オプションやリンクの規則を変えると、ソースに変更のない app もビルドとテストを再実行します。
 
-- `makefiles/` 直下のすべてのファイル (テンプレート、テンプレートが読み込む make ファイル、`utf8_manifest.manifest`)
+- `makefiles/` 直下のすべてのファイル (テンプレート、テンプレートが読み込む make ファイル、`standard.manifest`)
 - `bin_internal/` 直下の `*.sh`、`*.py`、`*.ps1` (署名を計算する `resolve_app_deps.sh` 自体を含む)
 
 範囲は `bin_internal/list_signature_inputs.sh` だけで定義し、テスト対象ディレクトリ単位の再テストの判定 ([再テストのスキップ](../../testfw/docs/how-to-test.md#再テストのスキップ)) と共有します。  

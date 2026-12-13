@@ -13,6 +13,7 @@ check_windows_path_budget.py - Windows で通るワークスペースのルー�
   - C/C++ のソースとヘッダー (.c、.cc、.cpp、.h、.hpp)。Git の管理外のファイルも含む。
   - obj/ の配下の成果物。Windows の OBJDIR はランタイム別の階層 (obj/md、obj/mdd など) を持つため、
     4 文字を加えて数える。さらに、Linux の .o は、Windows の .obj として 2 文字を加えて数える。
+    *.link.mk は、Windows だけにある成果物の名前の差分として、11 文字を一律に加えて数える。
   .git、node_modules などのディレクトリは走査しない。
 
 【条件】
@@ -43,6 +44,11 @@ OBJECT_DIR_NAME = "obj"
 OBJECT_RUNTIME_DIR_GROWTH = len("mdd/")
 # Linux の .o は、Windows では .obj になる。
 OBJECT_SUFFIX_GROWTH = {".o": len(".obj") - len(".o")}
+# *.link.mk の名前は、リンクする成果物の名前に .link.mk を付けた形になる。Windows の成果物の名前は、
+# Linux より最大 11 文字長い (.exe の 4 文字と .output の 7 文字)。成果物の種類ごとの規則は持たず、
+# *.link.mk に一律に加える。DLL などでは実際より長く数えるが、実際より短く数えることはない。
+LINK_STATE_SUFFIX = ".link.mk"
+LINK_STATE_NAME_GROWTH = len(".exe") + len(".output")
 SKIP_DIR_NAMES = {".git", "node_modules", ".venv", "__pycache__"}
 
 
@@ -57,7 +63,11 @@ def iter_build_files(workspace):
             if not in_obj and suffix not in SOURCE_SUFFIXES:
                 continue
             relative = (relative_dir / name).as_posix()
-            growth = OBJECT_RUNTIME_DIR_GROWTH + OBJECT_SUFFIX_GROWTH.get(suffix, 0) if in_obj else 0
+            growth = 0
+            if in_obj:
+                growth = OBJECT_RUNTIME_DIR_GROWTH + OBJECT_SUFFIX_GROWTH.get(suffix, 0)
+                if name.endswith(LINK_STATE_SUFFIX):
+                    growth += LINK_STATE_NAME_GROWTH
             yield relative, len(relative) + growth
 
 

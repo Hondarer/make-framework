@@ -226,6 +226,26 @@ class WindowsPathBudgetTest(unittest.TestCase):
         self.add("app/sample/test/leafTest/obj", 155, ".d")
         self.assertEqual(1, self.check()[0])
 
+    def test_link_state_counts_windows_artifact_name(self):
+        # obj/ の配下の *.link.mk は、ランタイム別の階層の 4 文字に加えて、成果物の名前の差分の 11 文字
+        # (.exe と .output) を一律に加える。
+        self.add("app/sample/test/leafTest/obj", 143, ".link.mk")
+        returncode, output = self.check()
+        self.assertEqual(0, returncode, output)
+        self.assertIn("相対パスの最大長: 158 文字", output)
+        over = self.add("app/sample/test/leafTest/obj", 144, ".link.mk")
+        returncode, output = self.check()
+        self.assertEqual(1, returncode, output)
+        self.assertIn(f"159 文字 (通るルートの長さの上限: 99 文字): {over}", output)
+
+    def test_link_state_outside_obj_is_not_extended(self):
+        # obj/ の配下にない *.link.mk は、対象のファイルではない。
+        self.add("app/sample/prod/libsrc", 100, ".c")
+        self.add("app/sample/test/leafTest", 200, ".link.mk")
+        returncode, output = self.check()
+        self.assertEqual(0, returncode, output)
+        self.assertIn("相対パスの最大長: 100 文字", output)
+
     def test_unrelated_files_and_directories_are_ignored(self):
         self.add("app/sample/prod/libsrc", 100, ".c")
         self.add("app/sample/docs", 200, ".md")

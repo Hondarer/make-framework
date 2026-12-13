@@ -150,12 +150,17 @@ ifdef PLATFORM_WINDOWS
 endif
 
 # WIN32_MANIFEST: マニフェスト埋め込み (Windows EXE のみ)
-# 使い方: makepart.mk に WIN32_MANIFEST = utf8 (または任意の .manifest ファイル パス) を記述
-# 効果: activeCodePage=UTF-8 により argv を含むプロセス全体を UTF-8 モードにする (Win10 1903+)
+# 使い方: makepart.mk に WIN32_MANIFEST = standard (または任意の .manifest ファイル パス) を記述
+# standard は makefiles/standard.manifest を選び、次の 2 つを宣言する
+#   activeCodePage=UTF-8: argv を含むプロセス全体を UTF-8 モードにする (Win10 1903+)
+#   longPathAware=true: レジストリの LongPathsEnabled が 1 の環境で、長いパスを扱えるようにする
+# 従来の値 utf8 は受け付けず、ビルドを止める
 ifdef PLATFORM_WINDOWS
   ifdef WIN32_MANIFEST
     ifeq ($(WIN32_MANIFEST),utf8)
-      _WIN32_MANIFEST_FILE := $(_MAKEFW_MAKEFILES_DIR)/utf8_manifest.manifest
+      $(error WIN32_MANIFEST = utf8 is no longer supported. Use WIN32_MANIFEST = standard. See framework/makefw/docs/windows-utf8-console.md)
+    else ifeq ($(WIN32_MANIFEST),standard)
+      _WIN32_MANIFEST_FILE := $(_MAKEFW_MAKEFILES_DIR)/standard.manifest
     else
       _WIN32_MANIFEST_FILE := $(WIN32_MANIFEST)
     endif

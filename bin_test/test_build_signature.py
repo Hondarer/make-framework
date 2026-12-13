@@ -130,7 +130,7 @@ class BuildSignatureTest(unittest.TestCase):
                 with self.subTest(app=app, mode=mode):
                     _, entries = self.signature(app, mode)
                     self.assertIn("framework/makefw/makefiles/__template.mk", entries)
-                    self.assertIn("framework/makefw/makefiles/utf8_manifest.manifest", entries)
+                    self.assertIn("framework/makefw/makefiles/standard.manifest", entries)
                     self.assertIn("framework/makefw/bin_internal/resolve_app_deps.sh", entries)
                     self.assertIn("framework/makefw/bin_internal/msvc_compile.ps1", entries)
 
