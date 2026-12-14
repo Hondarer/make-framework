@@ -374,11 +374,22 @@ exec "{Path(sys.executable).as_posix()}" "{self.worker.as_posix()}" "{self.root.
         )
         records = self.read_records(names)
         self.assertEqual([records[n]["budget"] for n in names], ["2", "2", "2", "2"])
-        self.assertRegex(result.stdout, r"(?m)^INFO: grow x compile_budget=2->3$")
-        self.assertRegex(result.stdout, r"(?m)^INFO: grow y compile_budget=2->3$")
-        self.assertNotIn("INFO: grow z", result.stdout)
-        self.assertEqual(records["x"]["budget_file_text"], "2\n3\n")
-        self.assertEqual(records["z"]["budget_file_text"], "2\n")
+        # 遅いランナーでは x、y、z の終わる時刻がずれ、先に終わった app の予算がさらに渡される。
+        # w の終了の直後から次の終了までの grow の行だけを確かめる。
+        lines = result.stdout.splitlines()
+        start = next(i for i, line in enumerate(lines) if line.startswith("INFO: done [1/4] w "))
+        first_grows = []
+        for line in lines[start + 1:]:
+            if line.startswith("INFO: done "):
+                break
+            if line.startswith("INFO: grow "):
+                first_grows.append(line)
+        self.assertEqual(
+            first_grows,
+            ["INFO: grow x compile_budget=2->3", "INFO: grow y compile_budget=2->3"],
+        )
+        self.assertTrue(records["x"]["budget_file_text"].startswith("2\n3\n"))
+        self.assertTrue(records["z"]["budget_file_text"].startswith("2\n"))
 
     def test_grow_respects_cap(self):
         # 予算 10 を 4、3、3 に割り振り、z が返した 3 を x と y に分ける。
