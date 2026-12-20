@@ -140,6 +140,16 @@ ifdef PLATFORM_LINUX
     ifeq ($(findstring -fvisibility-inlines-hidden,$(CXXFLAGS)),)
         CXXFLAGS += -fvisibility-inlines-hidden
     endif
+    # 共有ライブラリ (shared と both の .so) の内部から呼ぶ公開関数を、同じ .so 内の定義へ結び付ける。
+    # Windows の DLL と同様に、同一共有ライブラリ内の関数呼び出しを、実行ファイルや別ライブラリの
+    # 同名関数 (テストの mock など) へ割り込ませないため。別ライブラリの関数への参照と公開範囲は変えない。
+    # 静的アーカイブと実行ファイルのリンクには付けない (LDFLAGS はここでは .so のリンクにだけ使う)。
+    # see: https://sourceware.org/binutils/docs/ld/Options.html
+    ifneq (,$(filter shared both,$(LIB_TYPE)))
+        ifeq ($(findstring -Bsymbolic-functions,$(LDFLAGS)),)
+            LDFLAGS += -Wl,-Bsymbolic-functions
+        endif
+    endif
 else ifdef PLATFORM_WINDOWS
     # Linux 同様に lib プレフィックスを付与
     # Add lib prefix like Linux
