@@ -359,7 +359,7 @@ doxy :
 	fi; \
 	sig_file=$$(mktemp); \
 	signature_available=1; \
-	if ! python3 "$(DOXY_SIGNATURE_GENERATOR)" "$(CURDIR)" > "$$sig_file"; then \
+	if ! WORKSPACE_DIR="$(WORKSPACE_DIR)" MAKEFW_HOME="$(MAKEFW_HOME)" DOXYFW_HOME="$(DOXYFW_HOME)" python3 "$(DOXY_SIGNATURE_GENERATOR)" "$(CURDIR)" > "$$sig_file"; then \
 		signature_available=0; \
 		rm -f "$$sig_file"; \
 		sig_file=""; \
