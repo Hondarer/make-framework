@@ -1038,7 +1038,8 @@ run_ordered_nodes() {
 
         i=0
         while [ "$i" -lt "$count" ]; do
-            if [ "${state[$i]}" = "running" ] && [ -f "$tmp_root/node-$i.status" ]; then
+            # 子は作成と書き込みを続けて行うため、作成の直後は空のことがある。中身が書かれてから読む。
+            if [ "${state[$i]}" = "running" ] && [ -s "$tmp_root/node-$i.status" ]; then
                 status=$(cat "$tmp_root/node-$i.status")
                 status_values[$i]="$status"
                 if [ "$status" -eq 0 ]; then
