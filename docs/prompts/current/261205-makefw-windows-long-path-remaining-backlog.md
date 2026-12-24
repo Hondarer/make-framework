@@ -1,7 +1,7 @@
 <!--
 生成元: agree-before-implement スキル
 文書種別: 残課題一覧 (backlog)
-最終更新日時: 2026-12-13 09:15:39 JST
+最終更新日時: 2026-12-25 04:56:31 JST
 最終更新エージェント: claude code (session_01KJc53T1R1GDcwNHSVt5a4a)
 稼働 OS: Linux (WSL)
 上流文書: 転記元の past の残課題一覧 `../past/261205-makefw-windows-long-path-backlog.md`。この文書は、完了した案件 `261205-makefw-windows-long-path` の未着手の残課題を移管したもので、専用の全体管理文書・最終仕様はありません。
@@ -25,7 +25,7 @@
 
 | 課題 ID | 題名 | 区分 | 優先度 / 影響度 | 状態 |
 | --- | --- | --- | --- | --- |
-| BL-001 | 上限の検査が、Windows だけにある obj の成果物を短く数える | `../past/261205-makefw-windows-long-path-backlog.md` の BL-002 | 低 | 対応中 (継続案件 261213-windows-long-path-cplat) |
+| BL-001 | 上限の検査が、Windows だけにある obj の成果物を短く数える | `../past/261205-makefw-windows-long-path-backlog.md` の BL-002 | 低 | 対応済み (継続案件 261213-windows-long-path-cplat) |
 
 ## BL-001 上限の検査が、Windows だけにある obj の成果物を短く数える
 
@@ -38,7 +38,7 @@
 
 - **摘出契機**: この案件の Windows の再検証で、`obj/` の配下の最長のパスを測った際に気付きました。
 - **今回の見送り理由**: 現時点の実測は上限の内にあり、余裕は 6 文字です。検査の数え方の見直しは、成果物の名前の規則の一覧化を伴うため、別に扱います。
-- **継続作業での経緯と対処**: 2026-12-11: 推進計画 (261211-remaining-backlog-plan) の案件 P04 に割り当てました (状態: 未着手)。 2026-12-13 00:17: 推進計画の P04 として継続案件 261213-windows-long-path-cplat (全体管理文書 `../../../../../app/cplat/docs/prompts/current/261213-windows-long-path-cplat-overview.md`) で検討を開始しました (状態: 検討中)。 2026-12-13 08:26: 継続案件 261213-windows-long-path-cplat の版 1 の回答で、上限の検査に Windows だけの成果物の最長の差分を一律に加える方針に合意しました (LADR-008)。 2026-12-13 09:15: 継続案件の最終仕様 (`../../../../../app/cplat/docs/prompts/current/261213-windows-long-path-cplat-design.md`) を作成し、対策の方針を確定しました。状態を「対応中」にしました (最終仕様の承認待ち)。
+- **継続作業での経緯と対処**: 2026-12-11: 推進計画 (261211-remaining-backlog-plan) の案件 P04 に割り当てました (状態: 未着手)。 2026-12-13 00:17: 推進計画の P04 として継続案件 261213-windows-long-path-cplat (全体管理文書 `../../../../../app/cplat/docs/prompts/current/261213-windows-long-path-cplat-overview.md`) で検討を開始しました (状態: 検討中)。 2026-12-13 08:26: 継続案件 261213-windows-long-path-cplat の版 1 の回答で、上限の検査に Windows だけの成果物の最長の差分を一律に加える方針に合意しました (LADR-008)。 2026-12-13 09:15: 継続案件の最終仕様 (`../../../../../app/cplat/docs/prompts/current/261213-windows-long-path-cplat-design.md`) を作成し、対策の方針を確定しました。状態を「対応中」にしました (最終仕様の承認待ち)。 2026-12-25 04:56: 上限の検査が、`obj/` の `*.link.mk` に、Windows だけにある成果物の差の 11 文字を一律に加えて数えるようにしました。CI が成功しました。状態を「対応済み」にしました。
 
 ### 影響範囲とリスク
 
