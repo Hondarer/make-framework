@@ -12,12 +12,14 @@ run_node_worker() {
     local worker_test_run_jobs="$7"
     local worker_slot_root="$8"
     local worker_echo_command="$9"
+    local slot_file="${10}"
     local lock_dir=""
     local rc
 
     release_worker_slot() {
         if [ -n "$lock_dir" ]; then
             rmdir "$lock_dir" 2>/dev/null || true
+            : > "$slot_file"
             lock_dir=""
         fi
     }
@@ -39,6 +41,8 @@ run_node_worker() {
                 [ -d "$candidate" ] || continue
                 candidate_lock="$candidate/lock"
                 if mkdir "$candidate_lock" 2>/dev/null; then
+                    # 強制終了されたときに runner が枠を返せるように、取った直後に場所を記録する。
+                    printf '%s\n' "$candidate_lock" > "$slot_file"
                     lock_dir="$candidate_lock"
                     return 0
                 fi
@@ -70,7 +74,7 @@ run_node_worker() {
 
 if [ "${1:-}" = "--run-node" ]; then
     shift
-    if [ "$#" -ne 9 ]; then
+    if [ "$#" -ne 10 ]; then
         exit 2
     fi
     run_node_worker "$@"
@@ -386,6 +390,9 @@ terminate_leftover_nodes() {
         fi
         idx=$((idx + 1))
     done
+    if [ "${leftover_count:-0}" -gt 0 ]; then
+        reap_leftover_groups 1
+    fi
     if [ -n "$active_nested_pid" ]; then
         signal_pid_tree KILL "$active_nested_pid"
     fi
@@ -411,6 +418,7 @@ has_makefile() {
 }
 
 acquire_slot() {
+    local slot_file="$1"
     local lock_dir
     local slot_dir
 
@@ -422,6 +430,8 @@ acquire_slot() {
             [ -d "$slot_dir" ] || continue
             lock_dir="$slot_dir/lock"
             if mkdir "$lock_dir" 2>/dev/null; then
+                # 強制終了されたときに runner が枠を返せるように、取った直後に場所を記録する。
+                printf '%s\n' "$lock_dir" > "$slot_file"
                 printf '%s\n' "$lock_dir"
                 return 0
             fi
@@ -476,12 +486,14 @@ run_make_node() {
     local dir="$1"
     local out_file="$2"
     local leaf="$3"
+    local slot_file="$4"
     local lock_dir=""
     local rc
 
     release_slot() {
         if [ -n "${lock_dir:-}" ]; then
             rmdir "$lock_dir" 2>/dev/null || true
+            : > "$slot_file"
             lock_dir=""
         fi
     }
@@ -496,7 +508,7 @@ run_make_node() {
             echo "$make_cmd -C $dir $target"
         fi
         if [ "$leaf" -eq 1 ]; then
-            lock_dir=$(acquire_slot) || return 130
+            lock_dir=$(acquire_slot "$slot_file") || return 130
         fi
         if [ "$leaf" -eq 1 ]; then
             MAKEFLAGS= MFLAGS= MAKEFW_TEST_RUN_JOBS="$test_run_jobs" MAKEFW_TEST_SLOT_DIR="$slot_root" \
@@ -656,6 +668,111 @@ is_pid_alive() {
     kill -0 "$pid" 2>/dev/null
 }
 
+# 担当の処理 (app やディレクトリごとに起動したプロセス) が、終了コードを書かずに消えたかを判定する。
+# 主ループから毎回呼ぶため、プロセスを起動しない。
+# 動いていないと分かった後に、終了コードのファイルをもう一度調べる。担当の処理は書き終えてから終了するため、
+# 最初の確認と kill -0 の間に正常に終わった場合は、ここで必ず中身が見つかる。
+node_is_lost() {
+    local idx="$1"
+
+    if is_pid_alive "${node_pids[$idx]}"; then
+        return 1
+    fi
+    [ ! -s "$tmp_root/node-$idx.status" ]
+}
+
+# 担当の処理が返さずに消えたテストの実行枠を返す。枠を持っていなければ何もしない。
+# 担当の処理が動いていないことを確かめた後か、強制終了した直後に呼ぶ。
+release_node_slot() {
+    local slot_file="$tmp_root/node-$1.slot"
+    local lock_dir=""
+
+    if [ ! -s "$slot_file" ]; then
+        return 0
+    fi
+    IFS= read -r lock_dir < "$slot_file" || true
+    case "$lock_dir" in
+        "$slot_root"/slot-*/lock) rmdir "$lock_dir" 2>/dev/null || true ;;
+    esac
+    : > "$slot_file"
+}
+
+# 消えた担当の処理のプロセス グループに、子の処理が残っているかを調べる (Linux 専用)。
+# 担当の処理は setsid で起動するため、その PID がグループの番号になる。
+# グループに処理が残っている間、OS はその番号を新しいプロセスに割り当てない。
+# see: https://man7.org/linux/man-pages/man2/fork.2.html
+# 番号が別のプロセスに再利用された場合は、その番号のプロセスが存在するため、残っていないものとして扱う。
+leftover_group_exists() {
+    if is_pid_alive "$1"; then
+        return 1
+    fi
+    kill -0 -- "-$1" 2>/dev/null
+}
+
+# 消えた担当の処理が残した子の処理に終了を求め、テストの実行枠を返す。
+# 子の処理が残っている場合は、終わったことを reap_leftover_groups が確かめてから枠を返す。
+# 残った子の処理と次のテストが同時に動くと、テストの同時実行数の上限を超えるためである。
+# Windows では子の処理を止めない。親が消えた後は番号だけで親子をたどることになり、
+# 番号が再利用されていると無関係な処理を止めるおそれがあるためである。
+stop_leftover_processes() {
+    local idx="$1"
+    local pid="$2"
+
+    if [ "$is_windows" -eq 1 ] || ! leftover_group_exists "$pid"; then
+        release_node_slot "$idx"
+        return 0
+    fi
+    kill -TERM -- "-$pid" 2>/dev/null || true
+    leftover_pids[$idx]="$pid"
+    leftover_started_at[$idx]="$SECONDS"
+    leftover_count=$((leftover_count + 1))
+}
+
+# 終了を求めた子の処理を調べ、interrupt_grace_seconds を過ぎても残っていれば強制終了する。
+# 引数に 1 を渡した場合と、2 回目の割り込みを受けた場合は、待たずに強制終了する。
+# SECONDS は秒未満を切り捨てた値なので、差が猶予を超えたときに、猶予の時間が必ず過ぎている。
+reap_leftover_groups() {
+    local force="${1:-$force_terminate_requested}"
+    local idx
+    local pid
+
+    if [ "$leftover_count" -eq 0 ]; then
+        return 0
+    fi
+    for idx in "${!leftover_pids[@]}"; do
+        pid="${leftover_pids[$idx]}"
+        if leftover_group_exists "$pid"; then
+            if [ "$force" -ne 1 ] &&
+                [ $((SECONDS - leftover_started_at[idx])) -le "$interrupt_grace_seconds" ]; then
+                continue
+            fi
+            kill -KILL -- "-$pid" 2>/dev/null || true
+        fi
+        unset "leftover_pids[$idx]"
+        leftover_count=$((leftover_count - 1))
+        release_node_slot "$idx"
+    done
+}
+
+# app の出力をまとめて出す。担当の処理が消えた場合は、出力の最後に理由を加える。
+# 残った子の処理が出力ファイルへ書き続けることがあるため、理由はファイルに追記せず、直接出力する。
+emit_node_output() {
+    local idx="$1"
+    local out_file="$tmp_root/node-$idx.out"
+
+    if [ -f "$out_file" ]; then
+        emit_out_file "$out_file"
+    fi
+    if [ -n "${lost_status[$idx]}" ]; then
+        # 出力が行の途中で切れている場合は、改行してから出す。
+        if [ -s "$out_file" ] && [ -n "$(tail -c 1 "$out_file" 2>/dev/null)" ]; then
+            printf '\n'
+        fi
+        printf 'ERROR: %s ended without reporting its exit code (process status %s).\n' \
+            "${dirs[$idx]}" "${lost_status[$idx]}"
+    fi
+}
+
 status_for_signal() {
     case "$1" in
         INT) printf '%s\n' 130 ;;
@@ -694,6 +811,9 @@ force_running_job_termination() {
     while [ "$idx" -lt "$count" ]; do
         if [ "${state[$idx]}" = "running" ]; then
             signal_pid_tree KILL "${node_pids[$idx]}"
+            # 強制終了した担当の処理は、テストの実行枠を返せない。枠は上位の runner と共有していることがあり、
+            # この runner も続けて上位に強制終了され得るため、終わりを待たずに返す。
+            release_node_slot "$idx"
         fi
         idx=$((idx + 1))
     done
@@ -741,6 +861,12 @@ node_pids=()
 node_started_at=()
 node_budget=()
 node_budget_file=()
+# 終了コードを書かずに消えた担当の処理の、OS から受け取った終了の状態。消えていなければ空。
+lost_status=()
+# 消えた担当の処理が残した子の処理。添字は app の添字、値はプロセス グループの番号と、終了を求めた時刻。
+leftover_pids=()
+leftover_started_at=()
+leftover_count=0
 # 起動した順の app の添字。予算の端数を先に起動した app へ渡すときと、待ちの表示で使う。
 dispatch_sequence=()
 count="${#dirs[@]}"
@@ -753,6 +879,7 @@ while [ "$i" -lt "$count" ]; do
     node_started_at[$i]=0
     node_budget[$i]=0
     node_budget_file[$i]=""
+    lost_status[$i]=""
     i=$((i + 1))
 done
 
@@ -998,6 +1125,7 @@ run_ordered_nodes() {
     local failed=0
     local progress_made
     local status_file
+    local slot_file
     local out_file
     local status
     local dir
@@ -1033,14 +1161,30 @@ run_ordered_nodes() {
     start_time=$(now_seconds)
     last_wait_report_at="$start_time"
 
-    while [ "$completed" -lt "$count" ]; do
+    # 残った子の処理がある間は、すべての app が終わった後も、強制終了まで見届ける。
+    while [ "$completed" -lt "$count" ] || [ "$leftover_count" -gt 0 ]; do
         progress_made=0
+        reap_leftover_groups
 
         i=0
         while [ "$i" -lt "$count" ]; do
             # 子は作成と書き込みを続けて行うため、作成の直後は空のことがある。中身が書かれてから読む。
-            if [ "${state[$i]}" = "running" ] && [ -s "$tmp_root/node-$i.status" ]; then
-                status=$(cat "$tmp_root/node-$i.status")
+            if [ "${state[$i]}" = "running" ] && [ ! -s "$tmp_root/node-$i.status" ] &&
+                [ "$abort" -eq 0 ] && node_is_lost "$i"; then
+                status=0
+                wait "${node_pids[$i]}" 2>/dev/null || status=$?
+                if [ "$status" -eq 0 ]; then
+                    status=1
+                fi
+                lost_status[$i]="$status"
+            fi
+            if [ "${state[$i]}" = "running" ] &&
+                { [ -n "${lost_status[$i]}" ] || [ -s "$tmp_root/node-$i.status" ]; }; then
+                if [ -n "${lost_status[$i]}" ]; then
+                    status="${lost_status[$i]}"
+                else
+                    status=$(cat "$tmp_root/node-$i.status")
+                fi
                 status_values[$i]="$status"
                 if [ "$status" -eq 0 ]; then
                     state[$i]=done
@@ -1069,6 +1213,9 @@ run_ordered_nodes() {
                     set_node_children_suffix "$pid"
                 fi
                 progress_log "done [$completed/$count] ${dirs[$i]} rc=$status$node_elapsed_suffix$node_children_suffix"
+                if [ -n "${lost_status[$i]}" ]; then
+                    stop_leftover_processes "$i" "$pid"
+                fi
             elif [ "${state[$i]}" = "running" ] && [ "$abort" -eq 1 ] && ! is_pid_alive "${node_pids[$i]}"; then
                 status=$(status_for_signal "${signal_received:-INT}")
                 out_file="$tmp_root/node-$i.out"
@@ -1133,6 +1280,7 @@ run_ordered_nodes() {
                 leaf="${leaves[$i]}"
                 out_file="$tmp_root/node-$i.out"
                 status_file="$tmp_root/node-$i.status"
+                slot_file="$tmp_root/node-$i.slot"
                 started=$((started + 1))
                 share=""
                 budget_cmd=()
@@ -1168,13 +1316,13 @@ run_ordered_nodes() {
                             export MAKEFW_APP_COMPILE_BUDGET="$share"
                             export MAKEFW_APP_COMPILE_BUDGET_FILE="$budget_file"
                         fi
-                        run_make_node "$dir" "$out_file" "$leaf"
+                        run_make_node "$dir" "$out_file" "$leaf" "$slot_file"
                         printf '%s\n' "$?" > "$status_file"
                     ) &
                 else
                     "${budget_cmd[@]+"${budget_cmd[@]}"}" setsid --wait "$self_script" --run-node \
                         "$dir" "$out_file" "$leaf" "$status_file" \
-                        "$make_cmd" "$target" "$test_run_jobs" "$slot_root" "$echo_command" &
+                        "$make_cmd" "$target" "$test_run_jobs" "$slot_root" "$echo_command" "$slot_file" &
                 fi
                 node_pids[$i]="$!"
                 state[$i]=running
@@ -1222,10 +1370,7 @@ run_ordered_nodes() {
         fi
 
         while [ "$next_print" -lt "$count" ] && [ -n "${status_values[$next_print]}" ]; do
-            out_file="$tmp_root/node-$next_print.out"
-            if [ -f "$out_file" ]; then
-                emit_out_file "$out_file"
-            fi
+            emit_node_output "$next_print"
             next_print=$((next_print + 1))
             progress_made=1
         done
@@ -1251,7 +1396,7 @@ run_ordered_nodes() {
             done
         fi
 
-        if [ "$completed" -lt "$count" ] && [ "$progress_made" -eq 0 ]; then
+        if { [ "$completed" -lt "$count" ] || [ "$leftover_count" -gt 0 ]; } && [ "$progress_made" -eq 0 ]; then
             current_time=$(now_seconds)
             if [ "$running" -gt 0 ] && [ $((current_time - last_wait_report_at)) -ge "$progress_interval" ]; then
                 pending_count=$(count_pending_nodes)
@@ -1279,10 +1424,7 @@ run_ordered_nodes() {
     done
 
     while [ "$next_print" -lt "$count" ]; do
-        out_file="$tmp_root/node-$next_print.out"
-        if [ -f "$out_file" ]; then
-            emit_out_file "$out_file"
-        fi
+        emit_node_output "$next_print"
         next_print=$((next_print + 1))
     done
 

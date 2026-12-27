@@ -64,6 +64,27 @@ def check_directory_aliases(root, home, external, env):
         assert run(probe, ["check"], env).splitlines() == ["missing", "local", "external"]
     print("PASS: missing directories and directory aliases")
 
+def check_partial_names(root, home, env):
+    """名前の一部が TEST_SRCS と一致するだけのソースを、テスト対象として扱わないことを確認する (Linux / Windows)。"""
+    directory = root / "app/probe/prod/src/partial"
+    external = root / "external_partial"
+    write(directory / "makefile", (home / "makefiles/__template.mk").read_text(encoding="utf-8"))
+    names = ("path_group.c", "path_group_context.c", "group_context.c")
+    for name in names:
+        stem = name[:-2]
+        write(external / name, f'#ifdef _IN_TEST_SRC\nconst char {stem}_kind[] = "KIND_TEST";\n#else\nconst char {stem}_kind[] = "KIND_NORMAL";\n#endif\n')
+    write(directory / "main.c", "int main(void) { return 0; }\n")
+    relative = {name: Path(os.path.relpath(external / name, directory)).as_posix() for name in names}
+    write(directory / "makepart.mk", f"TEST_SRCS := {relative[names[1]]}\nADD_SRCS := {relative[names[0]]} {relative[names[2]]}\n"
+          + ("" if os.name == "nt" else "LIBS += gcov\n"))
+    run(directory, ["build"], env)
+    for name in names:
+        found = [p for p in (directory / "obj").rglob(name[:-2] + (".obj" if os.name == "nt" else ".o"))]
+        expected = b"KIND_TEST" if name == names[1] else b"KIND_NORMAL"
+        assert len(found) == 1 and expected in found[0].read_bytes(), f"{name}: テスト対象の判定が違います"
+    print("PASS: exact match of test source names")
+
+
 def check_source_switch(root, home, env):
     """inject ファイルとフィルター ファイルの追加・削除による、リンクとコピーの切り替わりを確認する。"""
     if os.name == "nt":
@@ -337,6 +358,7 @@ def main():
         print("PASS: local file with an external source name is replaced")
 
         check_directory_aliases(root, home, external, env)
+        check_partial_names(root, home, env)
         check_source_switch(root, home, env)
         check_copy_regeneration(root, home, env)
         warnings = [p for p in root.rglob("*.warn") if p.stat().st_size]

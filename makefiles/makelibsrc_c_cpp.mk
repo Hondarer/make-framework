@@ -13,6 +13,7 @@ OUTPUT_DIR ?= lib
 
 include $(call _makefw_escape_path,$(WORKSPACE_DIR)/framework/makefw/makefiles/_collect_srcs.mk)
 include $(call _makefw_escape_path,$(WORKSPACE_DIR)/framework/makefw/makefiles/_flags.mk)
+include $(call _makefw_escape_path,$(WORKSPACE_DIR)/framework/makefw/makefiles/_compile_conditions.mk)
 include $(call _makefw_escape_path,$(WORKSPACE_DIR)/framework/makefw/makefiles/_should_skip.mk)
 include $(call _makefw_escape_path,$(WORKSPACE_DIR)/framework/makefw/makefiles/_hooks.mk)
 include $(call _makefw_escape_path,$(WORKSPACE_DIR)/framework/makefw/makefiles/_msvc_compile.mk)
@@ -230,35 +231,10 @@ _build_main: $(if $(PLATFORM_WINDOWS),_msvc_compile,$(OBJS)) $(if $(MAKEFW_SHOUL
     endif
 endif
 
-# .gitignore は CP_SRCS / LINK_SRCS の取り込みより前に原子的に再生成する。
-# 既存 .gitignore を読まず、ターゲット一覧から直接生成して mv で置換することで、
-# 並列ビルドや中断時の競合・破損を防ぎ、かつファイル配置前に ignore を反映できる。
-# Atomically regenerate .gitignore before placing CP/LINK targets:
-# write to a temp file and rename, so concurrent writers and partial writes are avoided
-# and the ignore is in place before any imported file appears in the directory.
-ifneq ($(strip $(notdir $(CP_SRCS) $(LINK_SRCS))),)
-ifeq ($(call should_skip,$(SKIP_BUILD)),true)
-else
-build: $(OBJDIR)/.gitignore_stamp
-endif
-# スタンプは makepart.mk / makefile 群が更新されたときに再評価する。
-# CP_SRCS / LINK_SRCS のリストは makefile 側で静的に決まるため、
-# MAKEFILE_LIST を依存に置けばリスト変化を捕捉できる。
-# 一覧はレシピに展開せず、target-specific の export で環境変数として渡す。
-# Windows では MSYS の sh.exe が約 8,186 文字を超える -c の文字列を切り詰め (MSYS 3.6.10 で実測)、
-# .gitignore を作らずにスタンプだけが更新されるため。
-# see: https://sourceware.org/pipermail/cygwin/2014-May/215364.html
-$(OBJDIR)/.gitignore_stamp: export MAKEFW_IN_GITIGNORE = $(addprefix /,$(sort $(notdir $(CP_SRCS) $(LINK_SRCS))))
-$(OBJDIR)/.gitignore_stamp: $(foreach path,$(call _makefw_pack_path_roots,$(MAKEFILE_LIST)),$(call _makefw_escape_path,$(call _makefw_decode_path,$(path)))) | $(OBJDIR)
-	@tmp=$$(mktemp .gitignore.tmp.XXXXXX); \
-	printf '%s\n' $$MAKEFW_IN_GITIGNORE > "$$tmp" \
-		&& mv "$$tmp" .gitignore \
-		|| { rc=$$?; rm -f "$$tmp"; exit $$rc; }
-	@touch $@
-# CP / LINK 対象ファイルの配置は .gitignore_stamp の完了後に行う (order-only)。
-# Place imported files only after .gitignore_stamp is up to date (order-only prerequisite).
-$(notdir $(CP_SRCS) $(LINK_SRCS)): | $(OBJDIR)/.gitignore_stamp
-endif
+# 引き込むソースの名前を .gitignore に書く規則
+# Rules that write the names of the imported sources to .gitignore
+include $(call _makefw_escape_path,$(MAKEFW_HOME)/makefiles/_gitignore.mk)
+
 # Resolve library files (only when LIB_TYPE=shared/both and LIBS is defined)
 ifneq ($(filter shared both,$(LIB_TYPE)),)
     ifneq ($(LIBS),)
@@ -559,17 +535,30 @@ endif
 # ヘッダー類などを引き込んでおく必要がある場合に、先に処理を行っておきたいため
 # We define $(notdir $(LINK_SRCS)) $(notdir $(CP_SRCS)) as compile-time dependencies to ensure all headers are processed first
 
+# オブジェクトごとの依存関係と、作ったときの条件 (_compile_conditions.mk) を読み込む。
+# 生成したソース (gen/*.c) の分は、DEPS と分けて GENDIR_DEPS とする (_flex_bison_compile.mk)。
+# 2 段階の展開の宣言 (.SECONDEXPANSION) より前に読み込み、$ を含むヘッダー名を 2 回展開させない。
+# The empty rule is required to handle the case where the dependency file is deleted.
+$(DEPS) $(GENDIR_DEPS):
+
+include $(wildcard $(DEPS) $(GENDIR_DEPS))
+
 # コンパイル ルールのテンプレート定義
 # Compile rule template definition
 # 引数: $(1)=拡張子 (c/cc/cpp), $(2)=コンパイラ変数名 (CC/CXX), $(3)=フラグ変数名 (CFLAGS/CXXFLAGS), $(4)=同言語のソース (SRCS_C/SRCS_CPP)
 # Arguments: $(1)=extension, $(2)=compiler variable, $(3)=flags variable, $(4)=same-language sources
 # Windows のコンパイルは _msvc_compile で処理するため、パターン ルールは Linux のみ定義する
 # Linux では gcc_pch.py が共通 include の .gch を用意し、コンパイルへ -include を足す
+# コンパイルの後は、gcc_pch.py の record が .d のヘッダーを絞り込んで条件を足し、オブジェクトと .d の
+# 時刻を、コンパイルを始めた時刻 (prepare が .pchargs の更新時刻として残す) にそろえる
+# 条件の比較は、前提条件の 2 段階目の展開で行う。1 つのオブジェクトだけに足した指定
+# (obj/<名前>.o: CFLAGS += ...) も、比較に入れるため
+# see: https://www.gnu.org/software/make/manual/html_node/Secondary-Expansion.html
 define compile_rule_template
 ifdef PLATFORM_LINUX
-$$(OBJDIR)/%.o: %.$(1) $$(OBJDIR)/%.d $$(notdir $$(LINK_SRCS)) $$(notdir $$(CP_SRCS)) | $$(OBJDIR) $$(OUTPUT_DIR)
+$$(OBJDIR)/%.o: %.$(1) $$(OBJDIR)/%.d $$(notdir $$(LINK_SRCS)) $$(notdir $$(CP_SRCS)) $$$$(call _makefw_reject_stale_source,$$$$*.$(1)) $$$$(call _makefw_config_prerequisite,$$$$*.o,$$$$(call _makefw_compile_config,$(2),$$$$(call _makefw_source_flags,$(3),$$$$*.$(1)))) | $$(OBJDIR) $$(OUTPUT_DIR)
 		@set -o pipefail; \
-		if echo $$(TEST_SRCS) | grep -q $$(notdir $$<); then \
+		if [ -n "$$(call _makefw_is_test_source,$$(notdir $$<))" ]; then \
 			_makefw_pch_for_test=1; \
 			_makefw_pch_flags=($$($(3)_TEST) -D_IN_TEST_SRC); \
 		else \
@@ -598,11 +587,23 @@ $$(OBJDIR)/%.o: %.$(1) $$(OBJDIR)/%.d $$(notdir $$(LINK_SRCS)) $$(notdir $$(CP_S
 			python3 "$$(MAKEFW_HOME)/bin_internal/gcc_pch.py" record \
 				--dep "$$(OBJDIR)/$$*.d" \
 				--dep-list "$$$$_makefw_pch_deps" \
-				--target "$$(OBJDIR)/$$*.o" || exit $$$$?; \
+				--target "$$(OBJDIR)/$$*.o" \
+				--started "$$$$_makefw_pch_args" \
+				--workspace "$$(WORKSPACE_DIR)" \
+				--config '$$(call _makefw_compile_config,$(2),$$(call _makefw_source_flags,$(3),$$(notdir $$<)))' || exit $$$$?; \
 		fi; \
 		exit $$$$_rc
 endif
 endef
+
+# 2 段階の展開は、宣言より後の規則にだけ効く。makepart.mk などに書かれた規則には影響させない。
+ifdef PLATFORM_LINUX
+.SECONDEXPANSION:
+
+# 生成したソース (gen/*.c) のコンパイル (_flex_bison_compile.mk)
+# Compile generated sources (gen/*.c)
+$(eval $(generated_source_compile_rule))
+endif
 
 # C ソース ファイルのコンパイル
 # Compile C source files
@@ -619,11 +620,6 @@ $(eval $(call compile_rule_template,cpp,CXX,CXXFLAGS,SRCS_CPP))
 # TEST_SRCS / ADD_SRCS で引き込むソースの配置の規則 (リンクとコピー)
 # Placement rules (link and copy) for the sources imported by TEST_SRCS / ADD_SRCS
 include $(call _makefw_escape_path,$(MAKEFW_HOME)/makefiles/_place_srcs.mk)
-
-# The empty rule is required to handle the case where the dependency file is deleted.
-$(DEPS):
-
-include $(wildcard $(DEPS))
 
 $(OUTPUT_DIR):
 	mkdir -p $(call _relpath,$@)

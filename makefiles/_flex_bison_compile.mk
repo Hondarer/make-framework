@@ -37,6 +37,8 @@ GEN_LEX_C := $(addprefix $(GENDIR)/,$(SRCS_L:.l=.lex.c))
 
 GENDIR_C := $(GEN_TAB_C) $(GEN_LEX_C) $(GENDIR_EXTRA_C)
 GENDIR_OBJS := $(patsubst $(GENDIR)/%.c,$(OBJDIR)/%.o,$(GENDIR_C))
+# 依存関係と条件の記録。DEPS と分けるのは、DEPS から IDENT のソースの一覧を求めるため (_ident.mk)。
+GENDIR_DEPS := $(GENDIR_OBJS:.o=.d)
 
 # _gen ゴールでは、生成ソースだけを作り、コンパイルは行わない (makemain.mk を参照)。
 # GENDIR_EXTRA_C の規則が同じ app でビルドする実行体を前提にする場合、その app は
@@ -88,9 +90,24 @@ MAKEFW_EXTRA_OBJS += $(if $(PLATFORM_WINDOWS),$(patsubst %.o,%.obj,$(GENDIR_OBJS
 ifdef PLATFORM_LINUX
 MAKEFW_FLEXBISON_WARN_SUPPRESS := -Wno-conversion -Wno-sign-conversion -Wno-sign-compare -Wno-switch-default -Wno-switch-enum -Wno-padded
 
-$(OBJDIR)/%.o: $(GENDIR)/%.c $(GEN_TAB_H) | $(OBJDIR)
-	@echo "$(CC) -I. -I$(GENDIR) -c -o $@ $<"
-	@$(CC) $(CFLAGS) -I. -I$(GENDIR) $(if $(filter $(GEN_TAB_C) $(GEN_LEX_C),$<),$(MAKEFW_FLEXBISON_WARN_SUPPRESS)) -c -o $@ $<
+# 生成したソース 1 つへの指定。引数: $(1)=生成したソース
+_makefw_generated_flags = $(CFLAGS) -I. -I$(GENDIR)$(if $(filter $(GEN_TAB_C) $(GEN_LEX_C),$(1)), $(MAKEFW_FLEXBISON_WARN_SUPPRESS))
+
+# 条件の比較に前提条件の 2 段階の展開を使うため、makesrc_c_cpp.mk と makelibsrc_c_cpp.mk が、
+# .SECONDEXPANSION の宣言の後に $(eval) で規則にする。
+# 始めた時刻は、オブジェクトと同じファイル システムに書いた印のファイル (.started) の更新時刻から得る。
+define generated_source_compile_rule
+$$(OBJDIR)/%.o: $$(GENDIR)/%.c $$(OBJDIR)/%.d $$(GEN_TAB_H) $$$$(call _makefw_config_prerequisite,$$$$*.o,$$$$(call _makefw_compile_config,CC,$$$$(call _makefw_generated_flags,$$(GENDIR)/$$$$*.c))) | $$(OBJDIR)
+	@echo "$$(CC) -I. -I$$(GENDIR) -c -o $$@ $$<"
+	@: > "$$(OBJDIR)/$$(notdir $$<).started" && \
+	$$(CC) $$(DEPFLAGS) $$(call _makefw_generated_flags,$$<) -c -o $$@ $$< && \
+	python3 "$$(MAKEFW_HOME)/bin_internal/gcc_pch.py" record \
+		--dep "$$(OBJDIR)/$$*.d" \
+		--target "$$@" \
+		--started "$$(OBJDIR)/$$(notdir $$<).started" \
+		--workspace "$$(WORKSPACE_DIR)" \
+		--config '$$(call _makefw_compile_config,CC,$$(call _makefw_generated_flags,$$<))'
+endef
 endif # PLATFORM_LINUX
 
 # Windows: SRCS_C 由来の MSVC 一括コンパイル (_msvc_compile.mk) と同じ機構
@@ -100,12 +117,22 @@ endif # PLATFORM_LINUX
 ifdef PLATFORM_WINDOWS
 MAKEFW_FLEXBISON_WARN_SUPPRESS := /wd4702
 
-.PHONY: _flex_bison_msvc_compile
-_msvc_compile: _flex_bison_msvc_compile
-_flex_bison_msvc_compile: $(GENDIR_C) | $(OBJDIR) $(OUTPUT_DIR)
-	$(call _run_msvc_compile,$(CC),$(CFLAGS) /I. /I$(GENDIR) $(MAKEFW_FLEXBISON_WARN_SUPPRESS),$(OBJDIR),\
-		$(GEN_TAB_C) $(GEN_LEX_C),)
-	$(call _run_msvc_compile,$(CC),$(CFLAGS) /I. /I$(GENDIR),$(OBJDIR),$(GENDIR_EXTRA_C),)
+# ほかのソースと同じ判定 (ファイルの変化と、作ったときの条件) で、変化のあるソースだけをコンパイルする。
+# ソースの一覧と条件のファイルはターゲットの名前から作るため、指定の違う 2 種類のソースを
+# 別のターゲットに分ける。
+_MAKEFW_GENERATED_TOOL_FLAGS = $(CFLAGS) /I. /I$(GENDIR) $(MAKEFW_FLEXBISON_WARN_SUPPRESS)
+_MAKEFW_GENERATED_EXTRA_FLAGS = $(CFLAGS) /I. /I$(GENDIR)
+# 引数: $(1)=生成したソースの一覧、$(2)=指定
+_makefw_dirty_generated_srcs = $(filter $(call _find_dirty_srcs,$(1),$(OBJDIR)) $(call _makefw_config_changed_srcs,$(1),$(call _makefw_compile_config,CC,$(2))),$(1))
+_makefw_compile_generated_srcs = $(call _run_msvc_compile,$(CC),$(2),$(OBJDIR),$(call _makefw_dirty_generated_srcs,$(1),$(2)),,$(call _makefw_compile_config,CC,$(2)))
+
+.PHONY: _flex_bison_msvc_compile _generated_extra_msvc_compile
+_msvc_compile: _flex_bison_msvc_compile _generated_extra_msvc_compile
+_flex_bison_msvc_compile _generated_extra_msvc_compile: $(GENDIR_C) $(GEN_TAB_H) | $(OBJDIR) $(OUTPUT_DIR)
+_flex_bison_msvc_compile:
+	$(call _makefw_compile_generated_srcs,$(GEN_TAB_C) $(GEN_LEX_C),$(_MAKEFW_GENERATED_TOOL_FLAGS))
+_generated_extra_msvc_compile:
+	$(call _makefw_compile_generated_srcs,$(GENDIR_EXTRA_C),$(_MAKEFW_GENERATED_EXTRA_FLAGS))
 
 # SRCS_C / SRCS_CPP 由来の一括コンパイルを、生成ソースとヘッダーの生成の後に行う。
 # 一括コンパイルは obj ごとの規則を経由しないため、makepart.mk が obj へ付けた

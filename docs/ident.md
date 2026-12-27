@@ -152,7 +152,8 @@ Table: IDENT マニフェストのタグ一覧と意味
 ### コンパイル時 (各 .c ごと)
 
 1. `.c` のコンパイル完了時に `.d` 依存ファイルが生成される  
-   (GCC: `-MMD -MP -MF`、MSVC: `/sourceDependencies`)
+   (GCC: `-MD -MP -MF`、MSVC: `/sourceDependencies`)。  
+   ワークスペースの中のヘッダーは、`-isystem` で指定した外部ライブラリのものも載る
 2. `.d` ファイルを読んでヘッダー パスを抽出し、SHA-256 を計算
 3. ソースと各ヘッダーの SHA-256 を `.ident` JSON ファイルへ保存
 

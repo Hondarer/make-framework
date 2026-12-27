@@ -316,10 +316,15 @@ CAPTURE_WARNINGS := "$(SHELL)" "$(WORKSPACE_DIR)/framework/makefw/bin_internal/c
 # 実際の LIBS += stdc++fs は、LIBS へのライブラリ追加が出揃った後段
 # (makesrc_c_cpp.mk の LIBSFILES 解決直前) で行う。
 ifdef PLATFORM_LINUX
+    # CC と CXX の版を、1 回のシェルの起動でまとめて調べる。条件の記録 (_compile_conditions.mk) にも使う。
+    # -dumpversion だけでは、GCC の構成によって先頭の数字しか返らない。
+    # see: https://gcc.gnu.org/onlinedocs/gcc/Developer-Options.html
+    _MAKEFW_COMPILER_VERSIONS := $(shell $(CC) -dumpfullversion -dumpversion 2>/dev/null || echo 0; $(CXX) -dumpfullversion -dumpversion 2>/dev/null || echo 0)
+    _MAKEFW_COMPILER_VERSION_CC := $(word 1,$(_MAKEFW_COMPILER_VERSIONS))
+    _MAKEFW_COMPILER_VERSION_CXX := $(word 2,$(_MAKEFW_COMPILER_VERSIONS))
+
     ifdef CXX_STDFLAG
-        # GCC のバージョンを検出
-        _GCC_VERSION := $(shell gcc -dumpversion 2>/dev/null || echo "0")
-        _GCC_MAJOR := $(word 1,$(subst ., ,$(_GCC_VERSION)))
+        _GCC_MAJOR := $(word 1,$(subst ., ,$(_MAKEFW_COMPILER_VERSION_CXX)))
 
         # GCC < 9 では C++17/20 の std::filesystem 使用時に -lstdc++fs が必須
         # (GCC 9.0 以降では libstdc++.so に統合されている)
@@ -346,8 +351,11 @@ ifeq ($(USE_WRAP_MAIN),1)
 endif
 
 # 依存関係出力用フラグ
+# -MMD は -isystem のヘッダーを書かないため、-MD ですべてのヘッダーを書かせる。
+# コンパイルの後に gcc_pch.py の record が、ワークスペースの中のヘッダーだけを残す。
+# see: https://gcc.gnu.org/onlinedocs/gcc/Preprocessor-Options.html
 ifdef PLATFORM_LINUX
-    DEPFLAGS = -MT $@ -MMD -MP -MF $(OBJDIR)/$*.d
+    DEPFLAGS = -MT $@ -MD -MP -MF $(OBJDIR)/$*.d
 endif
 
 # デバッグ出力

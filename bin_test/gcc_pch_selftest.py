@@ -95,12 +95,20 @@ class Tree:
         out = self.obj / f"{source.stem}.o"
         dep = self.obj / f"{source.stem}.d"
         argv = [
-            compiler, "-MT", str(out), "-MMD", "-MP", "-MF", str(dep),
+            compiler, "-MT", str(out), "-MD", "-MP", "-MF", str(dep),
             *flags, *extra, "-H", "-c", "-o", str(out), str(source),
             "-fdiagnostics-color=always",
         ]
         result = run(argv, cwd=cwd)
         return out, dep, result.stderr
+
+    def record(self, source: Path, workspace: Path | None = None, config: str = "v1|flags=-O2") -> str:
+        """コンパイルの後の record を実行し、書き直した .d の内容を返す。"""
+        dep = self.obj / f"{source.stem}.d"
+        invoke(["record", "--dep", str(dep), "--dep-list", str(self.obj / f"{source.name}.pchdeps"),
+                "--target", str(self.obj / f"{source.stem}.o"), "--started", str(self.obj / f"{source.name}.pchargs"),
+                "--workspace", str(self.root if workspace is None else workspace), "--config", config])
+        return dep.read_text(encoding="utf-8")
 
 
 def assert_used(stderr: str, gch: Path) -> None:
@@ -193,13 +201,16 @@ def check_basic(root: Path) -> None:
     obj_b, _dep_b, stderr_b = tree.compile(b_c, FLAGS, extra_b)
     assert_used(stderr_a, gch[0])
     assert_used(stderr_b, gch[0])
-    invoke(["record", "--dep", str(dep_a), "--dep-list", str(tree.obj / "a.c.pchdeps"), "--target", str(tree.obj / "a.o")])
-    recorded = dep_a.read_text(encoding="utf-8")
+    recorded = tree.record(a_c)
     if gch[0].as_posix() not in recorded or "detail.h" not in recorded:
-        raise AssertionError(f"依存へ PCH を追記できていません:\n{recorded}")
-    # .d はオブジェクトの前提なので、追記で新しくなると make のたびに再コンパイルされる。
-    if dep_a.stat().st_mtime_ns > (tree.obj / "a.o").stat().st_mtime_ns:
-        raise AssertionError("追記した .d がオブジェクトより新しくなりました")
+        raise AssertionError(f"依存へ PCH を書けていません:\n{recorded}")
+    if "/usr/include" in recorded:
+        raise AssertionError(f"ワークスペースの外のヘッダーが残っています:\n{recorded}")
+    if recorded.splitlines()[-1] != "_MAKEFW_COMPILED_CONFIG_a.o := v1|flags=-O2":
+        raise AssertionError(f"作ったときの条件がありません:\n{recorded}")
+    # .d はオブジェクトの前提なので、オブジェクトより新しいと make のたびに再コンパイルされる。
+    if dep_a.stat().st_mtime_ns != (tree.obj / "a.o").stat().st_mtime_ns:
+        raise AssertionError(".d とオブジェクトの時刻が違います")
     program = root / "prog"
     run(["gcc", "-o", str(program), str(tree.obj / "a.o"), str(obj_b)])
     printed = run([str(program)]).stdout
@@ -399,15 +410,73 @@ def check_system_header_update(root: Path) -> None:
     newer = max(time.time_ns(), stamp) + 1_000_000_000
     os.utime(header, ns=(newer, newer))
     extra = tree.prepare(a_c, [a_c, b_c], flags)
-    _obj, dep, stderr = tree.compile(a_c, flags, extra)
+    _obj, _dep, stderr = tree.compile(a_c, flags, extra)
     assert_used(stderr, gch)
-    invoke(["record", "--dep", str(dep), "--dep-list", str(tree.obj / "a.c.pchdeps")])
-    if str(header) not in dep.read_text(encoding="utf-8"):
+    if str(header) not in tree.record(a_c):
         raise AssertionError("オブジェクトの依存情報にシステムヘッダーがありません")
     program = root / "prog"
     run(["gcc", "-o", str(program), str(tree.obj / "a.o")])
     run([str(program)])
     print("PASS: システムヘッダー更新後は PCH の関数実装も更新する")
+
+
+def check_started_times(root: Path) -> None:
+    """オブジェクトと .gch の時刻は、作り始めた時刻になる。"""
+    tree = Tree(root)
+    common_headers(tree)
+    peers = [tree.write(f"{name}.c", f'#include "common.h"\nint from_{name}(void) {{ return common_value(); }}\n') for name in "ab"]
+    header = root / "detail.h"
+    wrapper = tree.write("saving-gcc", '#!/bin/sh\ngcc "$@"; code=$?\ncase "$*" in *c-header*) sleep 0.05;'
+                         f" echo >> '{header}';; esac\nexit $code\n")
+    wrapper.chmod(0o755)
+    # .gch を作る間に保存したヘッダーは、.gch より新しくなり、次の prepare で作り直す。
+    tree.prepare(peers[0], peers, FLAGS, compiler=str(wrapper))
+    gch = tree.gchs()[0]
+    first = gch.stat().st_mtime_ns
+    if header.stat().st_mtime_ns <= first:
+        raise AssertionError(".gch の時刻が、作り始めた時刻になっていません")
+    extra = tree.prepare(peers[0], peers, FLAGS, compiler=str(wrapper))
+    if gch.stat().st_mtime_ns == first:
+        raise AssertionError("作成の途中で変わったヘッダーを .gch に反映していません")
+    # .gch を使うオブジェクトは、始めた時刻と .gch の時刻の新しいほうにする。
+    tree.compile(peers[0], FLAGS, extra)
+    before = time.time_ns()
+    tree.record(peers[0])
+    stamp = (tree.obj / "a.o").stat().st_mtime_ns
+    if not gch.stat().st_mtime_ns <= stamp < before:
+        raise AssertionError("オブジェクトの時刻が、始めた時刻になっていません")
+    future = time.time_ns() + 100_000_000_000
+    os.utime(gch, ns=(future, future))
+    tree.compile(peers[0], FLAGS, tree.prepare(peers[0], peers, FLAGS, compiler=str(wrapper)))
+    tree.record(peers[0])
+    if (tree.obj / "a.o").stat().st_mtime_ns != future:
+        raise AssertionError("オブジェクトが .gch より古くなりました")
+    print("PASS: .gch とオブジェクトの時刻")
+
+
+def check_workspace_headers(root: Path) -> None:
+    """ワークスペースの中のヘッダーだけを、リンクを解決する前と後のどちらのパスでも残す。"""
+    outside = root / "outside"
+    tree = Tree(root / "workspace/app")
+    (outside / "linked").mkdir(parents=True)
+    (outside / "linked/linked.h").write_text("#pragma once\n", encoding="utf-8")
+    (outside / "other.h").write_text("#pragma once\n", encoding="utf-8")
+    (root / "workspace/inside link").symlink_to(outside / "linked", target_is_directory=True)
+    (root / "alias").symlink_to(root / "workspace", target_is_directory=True)
+    common = '#pragma once\n#include <stdio.h>\n#include <linked.h>\n#include <other.h>\n'
+    tree.write("sharp#dollar$.h", common)
+    body = '#include "sharp#dollar$.h"\nint from_{0}(void) {{ return 0; }}\n'
+    peers = [tree.write(f"{name}.c", body.format(name)) for name in "ab"]
+    flags = [*FLAGS, "-I", str(root / "workspace/inside link"), "-I", str(outside)]
+    for minimum in (99, 2):
+        for workspace in (root / "workspace", root / "alias"):
+            tree.compile(peers[0], flags, tree.prepare(peers[0], peers, flags, min_sources=minimum))
+            recorded = tree.record(peers[0], workspace)
+            if "inside\\ link/linked.h" not in recorded or "sharp\\#dollar$$.h" not in recorded:
+                raise AssertionError(f"ワークスペースの中のヘッダーがありません ({minimum}, {workspace}):\n{recorded}")
+            if "stdio.h" in recorded or "other.h" in recorded:
+                raise AssertionError(f"ワークスペースの外のヘッダーが残っています ({minimum}, {workspace}):\n{recorded}")
+    print("PASS: ワークスペースの中のヘッダーの絞り込み")
 
 
 def check_conditional(root: Path) -> None:
@@ -1010,6 +1079,8 @@ def main() -> None:
         check_guards(root / "guards")
         check_guard_boundaries(root / "guard-boundaries")
         check_system_header_update(root / "system-update")
+        check_started_times(root / "started")
+        check_workspace_headers(root / "workspace-headers")
         check_conditional(root / "cond")
         check_forced(root / "forced")
         check_test_split(root / "split")

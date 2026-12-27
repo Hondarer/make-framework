@@ -48,10 +48,13 @@ def fake_msvc(args):
             objdir = Path(args[args.index("-ObjDir") + 1])
             sources = args[args.index("-Sources") + 1].split()
             flags = args[args.index("-Flags") + 1].split()
+            condition = Path(args[args.index("-ConditionFile") + 1]).read_text(encoding="utf-8").strip()
             for source in sources:
                 stem = Path(source).stem
                 run(["gcc", "-fPIC", "-MMD", "-MF", str(objdir / (stem + ".d")),
                      "-c", source, "-o", str(objdir / (stem + ".obj"))])
+                with open(objdir / (stem + ".d"), "a", encoding="utf-8", newline="\n") as handle:
+                    handle.write(f"\n_MAKEFW_COMPILED_CONFIG_{stem}.obj := {condition}\n")
             for flag in flags:
                 if flag.startswith("/Fd:"):
                     Path(flag[4:]).touch()
@@ -330,6 +333,7 @@ def check_long_command():
             "OBJDIR := obj\nOUTPUT_DIR := .\nTARGET := probe.lib\nLIB_TYPE := static\n"
             "PLATFORM_WINDOWS := 1\nMSVC_CRT_SUBDIR := md\n"
             # 空白を含む配置先でも 1 つのパスとして読み込むため、空白を \ で保護する。
+            f"include {MAKEFW.as_posix().replace(' ', chr(92) + ' ')}/makefiles/_path_functions.mk\n"
             f"include {MAKEFW.as_posix().replace(' ', chr(92) + ' ')}/makefiles/_link_objects.mk\n"
             ".PHONY: check\ncheck: probe.lib\nprobe.lib: FORCE\n"
             "\t@$(_MAKEFW_OBJLIST_WINDOWS); [ \"$$rebuild\" = \"$(EXPECTED)\" ] || exit 1; "
@@ -376,15 +380,23 @@ def check_link_configuration(root, platforms=("Linux", "Windows"), kinds=("exe",
                     content += "\n".join(arg.replace("=", " := ", 1) for arg in extra) + "\n"
                     (fixture.directory / "makepart.mk").write_text(content, encoding="utf-8")
                     extra = []
+                # Linux の共有ライブラリは CC でリンクする。CC はコンパイルの条件でもあるため、
+                # CC を変えたときと元に戻したときは、オブジェクトも作り直す。
+                compiler_changed = extra == [f"CC={alternate}"]
                 before = fixture.stamps()
                 static_stamp = fixture.outputs[0].stat().st_mtime_ns
                 fixture.build(extra=extra)
-                if kind == "both":
+                if kind == "both" and not compiler_changed:
                     assert fixture.outputs[0].stat().st_mtime_ns == static_stamp, "共有リンク構成の変更で静的出力を再生成"
                 assert before != fixture.stamps(), (platform, kind, extra, "構成変更を検出しない")
                 after = fixture.stamps()
                 fixture.build(extra=extra)
                 assert after == fixture.stamps(), (platform, kind, "構成不変で再生成")
+                if compiler_changed:
+                    recompiled = {p: p.stat().st_mtime_ns for p in object_times}
+                    assert all(recompiled[p] != object_times[p] for p in object_times), "コンパイラの変更で再コンパイルしない"
+                    fixture.build()
+                    object_times = {p: p.stat().st_mtime_ns for p in object_times}
             assert object_times == {p: p.stat().st_mtime_ns for p in object_times}, "リンク変更で再コンパイル"
             # Old records migrate once without deleting the binary.
             fixture.build()
@@ -407,6 +419,7 @@ def check_configuration_encoding():
         makefile = root / "makefile"
         makefile.write_text(
             "OBJDIR := obj\nOUTPUT_DIR := bin\nTARGET := probe\nMAKEFW_LINK_KIND := executable\n"
+            f"include {MAKEFW.as_posix()}/makefiles/_path_functions.mk\n"
             f"include {MAKEFW.as_posix()}/makefiles/_link_objects.mk\n"
             ".PHONY: check\ncheck:\n\t@printf '%s\\n' '$(call _makefw_link_encode,$(value RAW))'\n", encoding="utf-8")
         samples = ['"a  b"', '"a b"', "'", "%27", "__MAKEFW_SQUOTE__", '$#\\', 'a|b', 'a\tb', 'a\nb', 'a`b']
@@ -424,6 +437,7 @@ def check_configuration_encoding():
         makefile.write_text(
             f"MAKEFW_HOME := {root.as_posix()}\nOBJDIR := obj\nOUTPUT_DIR := .\nTARGET := probe\n"
             "MAKEFW_LINK_KIND := executable\nLD = $(value RAW)\n"
+            f"include {MAKEFW.as_posix()}/makefiles/_path_functions.mk\n"
             f"include {MAKEFW.as_posix()}/makefiles/_link_objects.mk\n"
             ".PHONY: statecheck FORCE\nstatecheck: probe\nprobe: FORCE\n"
             "\t@$(_MAKEFW_OBJLIST_LINUX); printf '%s\\n' \"$$rebuild\"; _rc=0; $(_MAKEFW_SAVE_LINK_OBJECTS)\nFORCE:\n", encoding="utf-8")

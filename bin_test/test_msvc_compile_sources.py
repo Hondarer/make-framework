@@ -1,4 +1,5 @@
 """Exercise the MSVC compile source list through the actual make rules on any OS."""
+import os
 import pathlib
 import shlex
 import subprocess
@@ -22,23 +23,33 @@ class MsvcCompileSourcesTest(unittest.TestCase):
         self.addCleanup(tools.cleanup)
         self.tools = pathlib.Path(tools.name)
 
-    def prepare(self, prefix):
+    def prepare(self, prefix, sources=STATIC_SOURCES):
         """ワークスペースを作る。prefix に空白を含めると、CI と同じく空白を含むパスで動かす。"""
         home = pathlib.Path(__file__).resolve().parents[1]
         directory = tempfile.TemporaryDirectory(prefix=prefix)
         self.addCleanup(directory.cleanup)
         root = pathlib.Path(directory.name)
-        for name in self.STATIC_SOURCES:
+        for name in sources:
             (root / name).write_text('int x;\n', encoding='utf-8')
-        self.assertGreater(len(' '.join(self.STATIC_SOURCES)), 8192)
 
         # PowerShell の代わりに、渡された -Sources を作業ディレクトリの compiled へ記録する。
+        # msvc_compile.ps1 と同じく、-ConditionFile の内容を、オブジェクトごとの .d に書く。
         recorder = self.tools / 'record-sources.py'
         recorder.write_text(
+            'import pathlib\n'
             'import sys\n'
             'args = sys.argv[1:]\n'
+            'value = lambda name: args[args.index(name) + 1]\n'
+            'sources = value("-Sources").split()\n'
             'with open("compiled", "a", encoding="utf-8") as f:\n'
-            '    f.write("\\n".join(args[args.index("-Sources") + 1].split()) + "\\n")\n',
+            '    f.write("\\n".join(sources) + "\\n")\n'
+            'condition = pathlib.Path(value("-ConditionFile")).read_text(encoding="utf-8").strip()\n'
+            'objdir = pathlib.Path(value("-ObjDir"))\n'
+            'for source in sources:\n'
+            '    stem = pathlib.Path(source).stem\n'
+            '    (objdir / f"{stem}.d").write_text(f"_MAKEFW_COMPILED_CONFIG_{stem}.obj := {condition}\\n", encoding="utf-8")\n'
+            '    (objdir / f"{stem}.obj").touch()\n'
+            '(objdir / "sample.pdb").touch()\n',
             encoding='utf-8')
         # レシピのシェルに渡される -c の長さを作業ディレクトリの shell-lengths へ記録する。
         shell = self.tools / 'record-shell'
@@ -64,8 +75,13 @@ MAKEFW_POWERSHELL_COMMAND := {shlex.quote(pathlib.Path(sys.executable).as_posix(
 MAKEFW_BUILD_INPUT_PRE := generate
 SRCS_C = $(sort $(wildcard *.c gen/*.c))
 SRCS_CPP =
+CC := cl
+MSVC_PDB := $(OBJDIR)/sample.pdb
 .DEFAULT_GOAL := _msvc_compile
+include $(MAKEFW_HOME)/makefiles/_path_functions.mk
+include $(MAKEFW_HOME)/makefiles/_compile_conditions.mk
 include $(MAKEFW_HOME)/makefiles/_msvc_compile.mk
+-include $(wildcard $(OBJDIR)/*.d)
 $(OBJDIR):
 \tmkdir -p $@
 .PHONY: generate
@@ -74,25 +90,110 @@ generate:
 ''', encoding='utf-8')
         return root
 
-    def make(self, root, *arguments):
-        result = subprocess.run(
+    def run_make(self, root, *arguments, environment=None):
+        return subprocess.run(
             ['make', *arguments], cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            encoding='utf-8', errors='replace')
+            encoding='utf-8', errors='replace', env={**os.environ, **(environment or {})})
+
+    def make(self, root, *arguments, environment=None):
+        result = self.run_make(root, *arguments, environment=environment)
         self.assertEqual(0, result.returncode, result.stdout[-2000:])
         return result.stdout
 
+    def check_shell_lengths(self, root):
+        lengths = [int(line) for line in (root / 'shell-lengths').read_text(encoding='utf-8').split()]
+        self.assertLess(max(lengths), 8000)
+
     def check_compiled(self, root):
+        self.assertGreater(len(' '.join(self.STATIC_SOURCES)), 8192)
         self.make(root)
         compiled = (root / 'compiled').read_text(encoding='utf-8').split()
         self.assertEqual(sorted(self.STATIC_SOURCES + self.GENERATED_SOURCES), sorted(compiled))
-        lengths = [int(line) for line in (root / 'shell-lengths').read_text(encoding='utf-8').split()]
-        self.assertLess(max(lengths), 8000)
+        self.check_shell_lengths(root)
 
     def test_generated_and_many_sources_are_compiled(self):
         self.check_compiled(self.prepare('msvc-compile-sources-'))
 
     def test_workspace_path_with_spaces(self):
         self.check_compiled(self.prepare('msvc compile sources '))
+
+    def test_condition_is_passed_and_compared(self):
+        """作ったときの条件を渡し、条件が同じ間はコンパイルせず、変わるとすべてコンパイルする。"""
+        root = self.prepare('msvc compile condition ', ['first.c', 'second.c'])
+        everything = sorted(['first.c', 'second.c'] + self.GENERATED_SOURCES)
+        # 1 行のレシピの上限 (約 8,186 文字) を超える長さの条件も、切り詰めずに渡して比べる。
+        # 生成ソースは毎回 touch するため、条件が同じ間も対象になる。
+        long_environment = {'INCLUDE': 'include;' * 2000}
+        for environment, expected in (({}, everything), ({}, self.GENERATED_SOURCES),
+                                      (long_environment, everything), (long_environment, self.GENERATED_SOURCES),
+                                      ({}, everything)):
+            self.make(root, environment=environment)
+            self.assertEqual(expected, sorted((root / 'compiled').read_text(encoding='utf-8').split()))
+            (root / 'compiled').unlink()
+
+    def test_changed_source_in_long_list_is_compiled(self):
+        """一覧が長くても、変えたソースを見落とさず、変えていないソースはコンパイルしない。"""
+        root = self.prepare('msvc compile long list ')
+        self.make(root)
+        # 生成ソースは毎回 touch するため、変更の有無によらず対象になる。
+        for changed in ([], [self.STATIC_SOURCES[0], self.STATIC_SOURCES[-1]]):
+            (root / 'compiled').unlink()
+            for name in changed:
+                (root / name).touch()
+            self.make(root)
+            compiled = (root / 'compiled').read_text(encoding='utf-8').split()
+            self.assertEqual(sorted(changed + self.GENERATED_SOURCES), sorted(compiled))
+        self.check_shell_lengths(root)
+
+    def test_failed_check_stops_make(self):
+        """変更を調べるスクリプトが失敗したら、「変更なし」とみなさず make を失敗で終える。"""
+        root = self.prepare('msvc compile failed check ', ['first.c'])
+        self.make(root)
+        (root / 'compiled').unlink()
+        (root / 'first.c').touch()
+        failing = self.tools / 'failing-check.sh'
+        failing.write_text('exit 3\n', encoding='utf-8')
+        result = self.run_make(root, f'FIND_DIRTY_SRCS_SCRIPT={failing.as_posix()}')
+        self.assertNotEqual(0, result.returncode, result.stdout[-2000:])
+        self.assertIn('failing-check.sh', result.stdout)
+        self.assertFalse((root / 'compiled').exists())
+
+    def test_check_script_fails_without_list(self):
+        """一覧のファイルを読めないとき、スクリプトは 0 以外で終わる。"""
+        script = pathlib.Path(__file__).resolve().parents[1] / 'bin_internal' / 'find_dirty_srcs.sh'
+        result = subprocess.run(
+            ['bash', script.as_posix(), (self.tools / 'missing.list').as_posix(), 'obj', self.tools.as_posix()],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding='utf-8', errors='replace')
+        self.assertNotEqual(0, result.returncode)
+        self.assertEqual('', result.stdout)
+
+    def test_check_script_reads_crlf_list(self):
+        """Windows の make が CRLF で書いた一覧も、最後のソースまで正しく読む。"""
+        script = pathlib.Path(__file__).resolve().parents[1] / 'bin_internal' / 'find_dirty_srcs.sh'
+        sources = self.tools / 'crlf.list'
+        sources.write_bytes(b'first.c second.c\r\n')
+        for option, remains in (([], True), (['remove-list'], False)):
+            result = subprocess.run(
+                ['bash', script.as_posix(), sources.as_posix(), 'obj', self.tools.as_posix(), *option],
+                cwd=self.tools, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.assertEqual(0, result.returncode, result.stderr)
+            self.assertEqual([b'first.c', b'second.c'], result.stdout.split(b'\n')[:-1])
+            self.assertEqual(remains, sources.exists())
+
+    def test_dry_run_after_build_shows_changes_without_side_effects(self):
+        """ビルドした後の make -n は、変えたソースを対象に含めて表示し、ファイルを残さない。"""
+        root = self.prepare('msvc compile dry run after build ', ['first.c', 'second.c'])
+        self.make(root)
+        self.make(root)
+        (root / 'first.c').touch()
+        (root / 'compiled').unlink()
+        before = sorted(path.relative_to(root).as_posix() for path in root.rglob('*'))
+        times = {path: path.stat().st_mtime_ns for path in (root / 'obj').rglob('*') if path.is_file()}
+        output = self.make(root, '-n')
+        self.assertIn('_msvc_compile_c_normal.srcs', output)
+        after = sorted(path.relative_to(root).as_posix() for path in root.rglob('*'))
+        self.assertEqual(before, after)
+        self.assertEqual(times, {path: path.stat().st_mtime_ns for path in times})
 
     def test_dry_run_has_no_side_effects(self):
         # 未作成の OBJDIR から make -n を実行しても止まらず、リスト ファイルもコンパイルも残さない。

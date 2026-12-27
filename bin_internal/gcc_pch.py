@@ -6,6 +6,10 @@
 GCC はヘッダーの更新だけでは .gch を無効にしないため、依存ヘッダーの日時は
 このスクリプトが比較する。
 see: https://gcc.gnu.org/onlinedocs/gcc/Precompiled-Headers.html
+
+コンパイルの後の record は、オブジェクトの依存関係のファイル (.d) を書き直す。ワークスペースの
+中のヘッダーだけを残し、作ったときの条件を変数の定義として加える。オブジェクトと .d の更新時刻は、
+コンパイルを始めた時刻にそろえる。コンパイルの途中で変わったヘッダーを、次の make で見つけるためである。
 """
 
 from __future__ import annotations
@@ -517,7 +521,8 @@ def _unlock(handle) -> None:
     handle.close()
 
 
-def _parse_gcc_depfile(path: Path) -> list[Path]:
+def _depfile_words(path: Path) -> list[str]:
+    """GCC が書いた依存ファイルの、最初の規則の前提条件を、書かれたままのパスで返す。"""
     text = path.read_text(encoding="utf-8")
     logical: list[str] = []
     pending = ""
@@ -540,6 +545,10 @@ def _parse_gcc_depfile(path: Path) -> list[Path]:
             token.append(deps[index + 1])
             index += 2
             continue
+        if deps.startswith("$$", index):
+            token.append("$")
+            index += 2
+            continue
         if char in " \t":
             if token:
                 words.append("".join(token))
@@ -550,7 +559,21 @@ def _parse_gcc_depfile(path: Path) -> list[Path]:
         index += 1
     if token:
         words.append("".join(token))
-    return [Path(word).resolve(strict=False) for word in words]
+    return words
+
+
+def _lexical_path(word: str) -> Path:
+    """絶対パスにする。リンクを解決せず、リンクの先へ移る .. があるときだけ、畳まずに残す。
+
+    ワークスペースの中のリンクからたどるヘッダーを、record がワークスペースの中と判定できるようにする。
+    """
+    absolute = os.path.join(os.getcwd(), word)
+    normalized = os.path.normpath(absolute)
+    return Path(normalized if os.path.realpath(normalized) == os.path.realpath(absolute) else absolute)
+
+
+def _parse_gcc_depfile(path: Path) -> list[Path]:
+    return [_lexical_path(word) for word in _depfile_words(path)]
 
 
 def _gch_is_fresh(gch: Path, sidecar: Path) -> bool:
@@ -570,6 +593,16 @@ def _gch_is_fresh(gch: Path, sidecar: Path) -> bool:
         if header.stat().st_mtime_ns > gch_time:
             return False
     return True
+
+
+def _mark_started(marker: Path) -> int:
+    """印のファイルを空で書き、その更新時刻を、処理を始めた時刻として返す。
+
+    成果物と同じファイル システムの時計で測る。別の時計の時刻と比べると、ずれが出る。
+    """
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_bytes(b"")
+    return marker.stat().st_mtime_ns
 
 
 def _write_text_if_changed(path: Path, text: str) -> None:
@@ -607,6 +640,7 @@ def _compile_gch(
         str(temporary_dep),
     ]
     _debug(" ".join(shlex.quote(part) for part in command))
+    started = _mark_started(temporary_gch)
     result = subprocess.run(command, stderr=subprocess.PIPE, check=False)
     stderr_bytes = result.stderr or b""
     if stderr_bytes:
@@ -622,6 +656,8 @@ def _compile_gch(
         temporary_gch.unlink(missing_ok=True)
         temporary_dep.unlink(missing_ok=True)
         raise GccPchError(f"PCH の依存情報を読めません: {temporary_dep}") from error
+    # 作成の途中で変わったヘッダーを、次の _gch_is_fresh で見つける。
+    os.utime(temporary_gch, ns=(started, started))
     os.replace(temporary_gch, gch)
     os.replace(temporary_dep, depfile)
     _write_gch_warnings(gch, stderr_bytes)
@@ -686,7 +722,22 @@ def _min_sources(argument: int | None) -> int:
 
 
 def prepare(arguments: argparse.Namespace) -> None:
-    """このソースに使う -include と、オブジェクトへ足す依存をファイルへ書く。"""
+    """コンパイルを始めた時刻を残し、-include と、オブジェクトへ足す依存を書く。
+
+    始めた時刻は、.gch が最新かどうかを調べるより前に測り、arg-file の更新時刻として残す。
+    .gch を使う場合は、.gch の時刻との新しいほうにする。古いほうにすると、.gch が
+    オブジェクトより新しくなり、毎回コンパイルし直すためである。
+    """
+    arg_file = Path(arguments.arg_file)
+    started = _mark_started(arg_file)
+    _prepare_pch(arguments)
+    used = _dep_list_lines(Path(arguments.dep_list))
+    if used:
+        started = max(started, Path(used[0]).stat().st_mtime_ns)
+    os.utime(arg_file, ns=(started, started))
+
+
+def _prepare_pch(arguments: argparse.Namespace) -> None:
     if os.environ.get("MAKEFW_GCC_PCH", "") in _DISABLE_VALUES:
         _debug("MAKEFW_GCC_PCH=0")
         _write_outputs(Path(arguments.arg_file), Path(arguments.dep_list), None, [])
@@ -791,41 +842,48 @@ def _make_escape(path: str) -> str:
     return path.replace("$", "$$").replace("#", "\\#").replace(" ", "\\ ")
 
 
-def record(arguments: argparse.Namespace) -> None:
-    """gcc が書いた .d に、.gch とその中のヘッダーを前提条件として足す。"""
-    dep_list = Path(arguments.dep_list)
+def _dep_list_lines(dep_list: Path) -> list[str]:
     if not dep_list.is_file():
-        return
-    deps = [line for line in dep_list.read_text(encoding="utf-8").splitlines() if line]
-    if not deps:
-        return
+        return []
+    return [line for line in dep_list.read_text(encoding="utf-8").splitlines() if line]
+
+
+def _workspace_roots(workspace: str) -> tuple[str, ...]:
+    """ワークスペースを、書かれたままのパスと、リンクを解決したパスの両方で返す。"""
+    lexical = os.path.abspath(workspace)
+    return tuple({root.rstrip("/") + "/" for root in (lexical, os.path.realpath(lexical))})
+
+
+def record(arguments: argparse.Namespace) -> None:
+    """オブジェクトの .d を書き直し、オブジェクトと .d の時刻を、始めた時刻にそろえる。
+
+    書く内容は、ソース、ワークスペースの中のヘッダー、.gch とその中のヘッダー、作ったときの条件である。
+    /usr/include などのワークスペースの外のヘッダーは、make の解析を遅くするため書かない。
+    """
     depfile = Path(arguments.dep)
-    if depfile.is_file():
-        text = depfile.read_text(encoding="utf-8")
-        target = text.split(":", 1)[0].strip()
-    else:
-        if not arguments.target:
-            raise GccPchError(f"依存ファイルが無く、ターゲットも指定されていません: {depfile}")
-        text = ""
-        target = _make_escape(arguments.target)
-    if not target:
-        raise GccPchError(f"依存ファイルのターゲットを読めません: {depfile}")
-    escaped = [_make_escape(dep) for dep in deps]
-    addition = f"{target}: {' '.join(escaped)}\n" + "".join(f"{dep}:\n" for dep in escaped)
-    if text and not text.endswith("\n"):
-        text += "\n"
+    target = Path(arguments.target)
+    words = _depfile_words(depfile) if depfile.is_file() else []
+    used = _dep_list_lines(Path(arguments.dep_list)) if arguments.dep_list else []
+    roots = _workspace_roots(arguments.workspace)
+    headers = [
+        _make_escape(path)
+        for path in dict.fromkeys([*words[1:], *used])
+        if os.path.abspath(path).startswith(roots)
+    ]
+    prerequisites = " ".join([*(_make_escape(word) for word in words[:1]), *headers])
+    # ヘッダーだけの空の規則は、ヘッダーが消えたときに make を止めず、コンパイルし直させる (-MP と同じ)。
+    text = f"{_make_escape(arguments.target)}: {prerequisites}\n"
+    text += "".join(f"{header}:\n" for header in headers)
+    text += f"_MAKEFW_COMPILED_CONFIG_{target.name} := {arguments.config}\n"
+    started = Path(arguments.started).stat().st_mtime_ns
+    # 条件を書いた .d への置き換えを最後に行う。途中で止まると条件が残らず、次の make で作り直す。
+    # .d はオブジェクトの前提条件なので、時刻をオブジェクトと同じにする。
+    temporary = depfile.with_name(depfile.name + ".tmp")
     depfile.parent.mkdir(parents=True, exist_ok=True)
-    depfile.write_text(text + addition, encoding="utf-8")
-    # .d はオブジェクトの前提なので、追記で .d がオブジェクトより新しくなると、
-    # make は次の評価でオブジェクトを古いと判定し、毎回再コンパイルする。
-    # 更新日時をオブジェクトに合わせ、追記が再コンパイルの理由にならないようにする。
-    # see: https://www.gnu.org/software/make/manual/html_node/Rule-Syntax.html
-    if arguments.target:
-        try:
-            target_stat = Path(arguments.target).stat()
-        except FileNotFoundError:
-            return
-        os.utime(depfile, ns=(target_stat.st_atime_ns, target_stat.st_mtime_ns))
+    temporary.write_text(text, encoding="utf-8")
+    os.utime(temporary, ns=(started, started))
+    os.utime(target, ns=(started, started))
+    os.replace(temporary, depfile)
 
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:
@@ -848,8 +906,11 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
 
     record_parser = subparsers.add_parser("record")
     record_parser.add_argument("--dep", required=True)
-    record_parser.add_argument("--dep-list", required=True)
-    record_parser.add_argument("--target", default="")
+    record_parser.add_argument("--dep-list", default="")
+    record_parser.add_argument("--target", required=True)
+    record_parser.add_argument("--started", required=True)
+    record_parser.add_argument("--workspace", required=True)
+    record_parser.add_argument("--config", required=True)
     record_parser.set_defaults(func=record)
     return parser.parse_args(argv)
 

@@ -38,9 +38,18 @@ class FlexBisonWarningsTest(unittest.TestCase):
                 "GENDIR := gen\n"
                 "OBJDIR := obj\n"
                 "GENDIR_EXTRA_C := gen/custom.c\n"
+                f"MAKEFW_HOME := {ROOT}\n"
+                f"WORKSPACE_DIR := {root}\n"
+                "DEPFLAGS = -MT $@ -MD -MP -MF $(OBJDIR)/$*.d\n"
+                f"include {ROOT}/makefiles/_path_functions.mk\n"
+                f"include {ROOT}/makefiles/_compile_conditions.mk\n"
                 f"include {ROOT}/makefiles/_flex_bison_compile.mk\n"
                 "GEN_TAB_C := gen/parser.tab.c\n"
-                "GEN_LEX_C := gen/lexer.lex.c\n",
+                "GEN_LEX_C := gen/lexer.lex.c\n"
+                # makesrc_c_cpp.mk と同じ順で、宣言の後に規則を作る。
+                "obj/%.d: ;\n"
+                ".SECONDEXPANSION:\n"
+                "$(eval $(generated_source_compile_rule))\n",
                 encoding="utf-8",
             )
             for name, succeeds in (

@@ -25,17 +25,23 @@ export MAKEFW_MSVC_SOURCES_PER_BATCH MAKEFW_MSVC_BATCH_MAX_CHARS
 # 再コンパイルが必要なソースを抽出する外部スクリプト
 FIND_DIRTY_SRCS_SCRIPT := $(MAKEFW_HOME)/bin_internal/find_dirty_srcs.sh
 
-# 再コンパイルが必要なソースを抽出
+# 再コンパイルが必要なソースを、ファイルの有無と更新時刻から抽出
 # - .obj が存在しない
 # - .obj より .c/.cpp が新しい
 # - .d が存在しない
-# - .d 内のワークスペース内ヘッダーが .obj より新しい
+# - .d 内のワークスペース内ヘッダーが .obj より新しい、またはなくなっている
 # 注: ワークスペース外のヘッダー (Windows SDK 等) はチェックしない
+# 作ったときの条件との違いは、make の関数だけで別に調べる (_makefw_config_changed_srcs)。
 # 引数: $(1)=ソース リスト, $(2)=OBJDIR
 # ソース リストが空のときはスクリプトを起動しない (C のみ、C++ のみの末端で片方が空になる)。
-define _find_dirty_srcs
-$(if $(strip $(1)),$(shell bash "$(FIND_DIRTY_SRCS_SCRIPT)" "$(1)" "$(2)" "$(WORKSPACE_DIR)"))
-endef
+# OBJDIR がないときは .obj もないため、スクリプトを起動せずにすべてを対象にする。
+# ソース リストは引数にせず、$(file) でファイルに書いて渡す。MSYS は約 8,186 文字を超える
+# コマンドを切り詰めるため (_run_msvc_compile_body の説明を参照)、引数にすると失敗する。
+# スクリプトが失敗したときは、「変更なし」とみなさないように make を止める。
+# make -n では、別の名前のファイルに書き、読み終えたらスクリプトに削除させて、副作用を残さない。
+_makefw_dirty_list_file = $(1)/_find_dirty_srcs$(if $(_msvc_dry_run),.dry-run).list
+_find_dirty_srcs = $(if $(strip $(1)),$(if $(wildcard $(2)/.),$(call _makefw_run_find_dirty_srcs,$(1),$(2),$(call _makefw_dirty_list_file,$(2))),$(1)))
+_makefw_run_find_dirty_srcs = $(file >$(3),$(1))$(shell bash "$(FIND_DIRTY_SRCS_SCRIPT)" "$(3)" "$(2)" "$(WORKSPACE_DIR)" $(if $(_msvc_dry_run),remove-list))$(if $(filter 0,$(.SHELLSTATUS)),,$(error Failed to check changed sources: $(FIND_DIRTY_SRCS_SCRIPT) (exit status $(.SHELLSTATUS))))
 
 # MSVC コンパイル時の PDB 生成ルール
 # - static lib: OUTPUT_DIR 配下のターゲット名 PDB
@@ -44,9 +50,19 @@ endef
 MSVC_PDB = $(if $(filter static,$(LIB_TYPE)),$(OUTPUT_DIR)/$(basename $(TARGET)).pdb,$(if $(filter both,$(LIB_TYPE)),$(OUTPUT_DIR)/$(basename $(TARGET_STATIC)).pdb,$(OBJDIR)/$(basename $(TARGET)).pdb))
 
 # 変更のあるソースを抽出
+# ファイルの変化があるソースと、作ったときの条件が違うソース (_compile_conditions.mk) を合わせる。
+# 条件は、通常のソースとテスト対象のソースで分けて比べる。
 # 共有 PDB が欠落している場合は、関連ソースをすべて再コンパイルして再生成する
-_MAKEFW_SRCS_C_DIRTY_EXPR = $(if $(wildcard $(MSVC_PDB)),$(call _find_dirty_srcs,$(SRCS_C),$(OBJDIR)),$(SRCS_C))
-_MAKEFW_SRCS_CPP_DIRTY_EXPR = $(if $(wildcard $(MSVC_PDB)),$(call _find_dirty_srcs,$(SRCS_CPP),$(OBJDIR)),$(SRCS_CPP))
+_makefw_normal_srcs = $(foreach src,$(1),$(if $(call _makefw_is_test_source,$(notdir $(src))),,$(src)))
+_makefw_test_srcs = $(foreach src,$(1),$(if $(call _makefw_is_test_source,$(notdir $(src))),$(src)))
+_MAKEFW_C_CONFIG_NORMAL = $(call _makefw_compile_config,CC,$(MSVC_CFLAGS))
+_MAKEFW_C_CONFIG_TEST = $(call _makefw_compile_config,CC,$(MSVC_CFLAGS_TEST) -D_IN_TEST_SRC)
+_MAKEFW_CPP_CONFIG_NORMAL = $(call _makefw_compile_config,CXX,$(MSVC_CXXFLAGS))
+_MAKEFW_CPP_CONFIG_TEST = $(call _makefw_compile_config,CXX,$(MSVC_CXXFLAGS_TEST) -D_IN_TEST_SRC)
+# 引数: $(1)=ソースの一覧、$(2)=通常のソースの条件、$(3)=テスト対象のソースの条件
+_makefw_dirty_srcs = $(filter $(call _find_dirty_srcs,$(1),$(OBJDIR)) $(call _makefw_config_changed_srcs,$(call _makefw_normal_srcs,$(1)),$(2)) $(call _makefw_config_changed_srcs,$(call _makefw_test_srcs,$(1)),$(3)),$(1))
+_MAKEFW_SRCS_C_DIRTY_EXPR = $(if $(wildcard $(MSVC_PDB)),$(call _makefw_dirty_srcs,$(SRCS_C),$(_MAKEFW_C_CONFIG_NORMAL),$(_MAKEFW_C_CONFIG_TEST)),$(SRCS_C))
+_MAKEFW_SRCS_CPP_DIRTY_EXPR = $(if $(wildcard $(MSVC_PDB)),$(call _makefw_dirty_srcs,$(SRCS_CPP),$(_MAKEFW_CPP_CONFIG_NORMAL),$(_MAKEFW_CPP_CONFIG_TEST)),$(SRCS_CPP))
 
 # 抽出結果を最初の参照時に 1 回だけ評価し、以降は再利用する。
 # SRCS_*_DIRTY は NORMAL と TEST の双方から参照され、再帰展開のままでは
@@ -61,11 +77,10 @@ SRCS_CPP_DIRTY = $(call _makefw_eval_once,_MAKEFW_SRCS_CPP_DIRTY_CACHE,_MAKEFW_S
 # TEST_SRCS: -D_IN_TEST_SRC 付きでコンパイル
 # その他: フラグなしでコンパイル
 # → 混在時は cl.exe 呼び出しを分割
-_TEST_SRC_NAMES := $(notdir $(TEST_SRCS))
-SRCS_C_NORMAL = $(filter-out $(_TEST_SRC_NAMES),$(SRCS_C_DIRTY))
-SRCS_C_TEST = $(filter $(_TEST_SRC_NAMES),$(SRCS_C_DIRTY))
-SRCS_CPP_NORMAL = $(filter-out $(_TEST_SRC_NAMES),$(SRCS_CPP_DIRTY))
-SRCS_CPP_TEST = $(filter $(_TEST_SRC_NAMES),$(SRCS_CPP_DIRTY))
+SRCS_C_NORMAL = $(call _makefw_normal_srcs,$(SRCS_C_DIRTY))
+SRCS_C_TEST = $(call _makefw_test_srcs,$(SRCS_C_DIRTY))
+SRCS_CPP_NORMAL = $(call _makefw_normal_srcs,$(SRCS_CPP_DIRTY))
+SRCS_CPP_TEST = $(call _makefw_test_srcs,$(SRCS_CPP_DIRTY))
 
 MSVC_CFLAGS = $(filter-out /Fd:%,$(CFLAGS)) /Fd:$(MSVC_PDB)
 MSVC_CXXFLAGS = $(filter-out /Fd:%,$(CXXFLAGS)) /Fd:$(MSVC_PDB)
@@ -78,12 +93,12 @@ MSVC_CXXFLAGS_TEST = $(filter-out /Fd:%,$(CXXFLAGS_TEST)) /Fd:$(MSVC_PDB)
 _msvc_compile: _msvc_compile_c_normal _msvc_compile_c_test _msvc_compile_cpp_normal _msvc_compile_cpp_test
 
 # ソース本数とコマンド文字数の上限で分割して MSVC コンパイルを実行するヘルパー
-# 引数: compiler, flags, objdir, sources, extra_flags (optional)
+# 引数: compiler, flags, objdir, sources, extra_flags (optional), 作ったときの条件
 # 対象ソースが空のときはレシピを空に展開し、シェルを起動しない。
 # 1 つの末端で最大 4 つのサブターゲットが空になり、Windows では起動ごとに数十 [ms] かかるため。
 # PowerShell に渡す /FI・/external:I なども MSYS のパス変換から除外する。
 # see: https://www.msys2.org/docs/filesystem-paths/#automatic-unix-windows-path-conversion
-_run_msvc_compile = $(if $(strip $(4)),$(call _run_msvc_compile_body,$(1),$(2),$(3),$(4),$(5)))
+_run_msvc_compile = $(if $(strip $(4)),$(call _run_msvc_compile_body,$(1),$(2),$(3),$(4),$(5),$(6)))
 
 # ソースの一覧はレシピに展開せず、レシピの展開時に $(file) でリスト ファイルへ書き、シェルが読む。
 # Windows のネイティブの make はレシピを MSYS の sh.exe へ -c の引数として渡し、
@@ -94,6 +109,8 @@ _run_msvc_compile = $(if $(strip $(4)),$(call _run_msvc_compile_body,$(1),$(2),$
 # 評価されて固定され、生成ソースがコンパイルから漏れる。$(file) はレシピの展開時
 # (前提条件の完了後) に評価されるため、一覧をレシピに書いていたときと同じ時点で求まる。
 # Windows の $(file) は改行を CRLF で書くため、読むときに CR を除く。
+# 作ったときの条件も、同じ理由でファイル (<ターゲット名>.condition) に書いて渡す。
+# msvc_compile.ps1 が、コンパイルに成功したソースの .d に書き込む。
 # make -n でもレシピは展開されるため、-n では書かない (未作成の OBJDIR への書き込みで止まり、副作用も残る)。
 # see: https://sourceware.org/pipermail/cygwin/2014-May/215364.html
 # see: https://www.gnu.org/software/make/manual/html_node/File-Function.html
@@ -101,7 +118,7 @@ _run_msvc_compile = $(if $(strip $(4)),$(call _run_msvc_compile_body,$(1),$(2),$
 _msvc_dry_run = $(findstring n,$(filter-out --%,$(firstword $(MAKEFLAGS))))
 
 define _run_msvc_compile_body
-	@$(if $(_msvc_dry_run),,$(file >$(3)/$@.srcs,$(4)))srcs=$$(tr -d '\r' < "$(3)/$@.srcs"); \
+	@$(if $(_msvc_dry_run),,$(file >$(3)/$@.srcs,$(4))$(file >$(3)/$@.condition,$(6)))srcs=$$(tr -d '\r' < "$(3)/$@.srcs"); \
 	if [ -n "$$srcs" ]; then \
 		max_sources="$(MAKEFW_MSVC_SOURCES_PER_BATCH)"; \
 		max_chars="$(MAKEFW_MSVC_BATCH_MAX_CHARS)"; \
@@ -113,6 +130,7 @@ define _run_msvc_compile_body
 				MSYS_NO_PATHCONV=1 $(MAKEFW_POWERSHELL_COMMAND) -File "$(MSVC_COMPILE_SCRIPT)" \
 					-Compiler "$(1)" -Flags "$(2)" -ObjDir "$(3)" \
 					-PchRoot "$(if $(MAKEFW_ARTIFACT_ROOT),$(MAKEFW_ARTIFACT_ROOT),$(CURDIR))" \
+					-ConditionFile "$(3)/$@.condition" \
 					-Sources "$$chunk" -WorkspaceDir "$(WORKSPACE_DIR)" $(5) || return $$?; \
 				chunk=""; chunk_sources=0; \
 			fi; \
@@ -131,16 +149,16 @@ endef
 # MSVC コンパイルの実行前に必要なディレクトリを作成する。
 # static lib では /Fd が OUTPUT_DIR 配下を指すため、make -j でも OUTPUT_DIR を先に作成する必要がある。
 _msvc_compile_c_normal: $(notdir $(LINK_SRCS)) $(notdir $(CP_SRCS)) | $(OBJDIR) $(OUTPUT_DIR) $(MAKEFW_BUILD_INPUT_PRE)
-	$(call _run_msvc_compile,$(CC),$(MSVC_CFLAGS),$(OBJDIR),$(SRCS_C_NORMAL),)
+	$(call _run_msvc_compile,$(CC),$(MSVC_CFLAGS),$(OBJDIR),$(SRCS_C_NORMAL),,$(_MAKEFW_C_CONFIG_NORMAL))
 
 _msvc_compile_c_test: $(notdir $(LINK_SRCS)) $(notdir $(CP_SRCS)) | $(OBJDIR) $(OUTPUT_DIR) $(MAKEFW_BUILD_INPUT_PRE)
-	$(call _run_msvc_compile,$(CC),$(MSVC_CFLAGS_TEST),$(OBJDIR),$(SRCS_C_TEST),-ExtraFlags "-D_IN_TEST_SRC")
+	$(call _run_msvc_compile,$(CC),$(MSVC_CFLAGS_TEST),$(OBJDIR),$(SRCS_C_TEST),-ExtraFlags "-D_IN_TEST_SRC",$(_MAKEFW_C_CONFIG_TEST))
 
 _msvc_compile_cpp_normal: $(notdir $(LINK_SRCS)) $(notdir $(CP_SRCS)) | $(OBJDIR) $(OUTPUT_DIR) $(MAKEFW_BUILD_INPUT_PRE)
-	$(call _run_msvc_compile,$(CXX),$(MSVC_CXXFLAGS),$(OBJDIR),$(SRCS_CPP_NORMAL),)
+	$(call _run_msvc_compile,$(CXX),$(MSVC_CXXFLAGS),$(OBJDIR),$(SRCS_CPP_NORMAL),,$(_MAKEFW_CPP_CONFIG_NORMAL))
 
 _msvc_compile_cpp_test: $(notdir $(LINK_SRCS)) $(notdir $(CP_SRCS)) | $(OBJDIR) $(OUTPUT_DIR) $(MAKEFW_BUILD_INPUT_PRE)
-	$(call _run_msvc_compile,$(CXX),$(MSVC_CXXFLAGS_TEST),$(OBJDIR),$(SRCS_CPP_TEST),-ExtraFlags "-D_IN_TEST_SRC")
+	$(call _run_msvc_compile,$(CXX),$(MSVC_CXXFLAGS_TEST),$(OBJDIR),$(SRCS_CPP_TEST),-ExtraFlags "-D_IN_TEST_SRC",$(_MAKEFW_CPP_CONFIG_TEST))
 
 else
 .PHONY: _msvc_compile

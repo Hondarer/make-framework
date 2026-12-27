@@ -70,9 +70,40 @@ function ConvertTo-MsvcPchFlags {
     $result -join ' '
 }
 
+# 印のファイルを書き、その更新時刻を、処理を始めた時刻 (UTC の Ticks) として返す。
+# 成果物と同じファイル システムの時計で測る。別の時計の時刻と比べると、ずれが出る。
+function Get-MsvcStartedTicks {
+    param([string]$ObjDir)
+    $directory = [IO.Path]::GetFullPath([IO.Path]::Combine((Get-Location).Path, $ObjDir))
+    $marker = [IO.Path]::Combine($directory, 'msvc_compile_' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.started')
+    [IO.File]::WriteAllText($marker, '')
+    try { [IO.File]::GetLastWriteTimeUtc($marker).Ticks }
+    finally { [IO.File]::Delete($marker) }
+}
+
+# PCH に含めた最後のヘッダーの名前を、作成のときの記録から読む。
+function Get-MsvcPchHeader {
+    param([string]$DependencyPath)
+    (Get-Content -LiteralPath $DependencyPath -Raw -Encoding UTF8 | ConvertFrom-Json).MakefwPchHeader
+}
+
+# 作成元のソースが、いまコンパイルする一覧 (同じディレクトリ) にあれば返す。
+function Get-MsvcPchCreatorSource {
+    param([string]$Pch, [string[]]$SourceList, [string]$ObjDir)
+    $creator = (Get-Content -LiteralPath "$Pch.json" -Raw -Encoding UTF8 | ConvertFrom-Json).Parameters
+    $directory = [IO.Path]::GetFullPath([IO.Path]::Combine((Get-Location).Path, $ObjDir))
+    if ($creator.ObjDir -ne $directory) { return }
+    $SourceList | Where-Object { (Resolve-Path -LiteralPath $_).Path -eq $creator.Sources } | Select-Object -First 1
+}
+
+# PCH を必要なときだけ作り、作成元のソースのコンパイルを終えたら、そのソースとオブジェクトを返す。
+# PCH が最新でも、作成元のソースが SourceList にあれば、UseParameters の指定でコンパイルする。
+# 作成元の .obj を削除して書く処理を、PCH ごとの排他の中だけで行うためである。
+# 排他の外で削除すると、同じ PCH を使う別のディレクトリの処理が「作成元の .obj がない」と判断し、
+# 使用中の PCH を作り直す。
 function Invoke-MsvcPchMake {
     param([string]$Pch, [string]$Source, [hashtable]$CompileParameters, [string]$CompileScript,
-          [string[]]$Prefix, [ref]$DependencyPath)
+          [string[]]$Prefix, [ref]$DependencyPath, [string[]]$SourceList, [hashtable]$UseParameters)
     $sha = [Security.Cryptography.SHA256]::Create()
     try { $key = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Pch.ToLowerInvariant()))).Replace('-', '') }
     finally { $sha.Dispose() }
@@ -85,8 +116,22 @@ function Invoke-MsvcPchMake {
         try { $locked = $mutex.WaitOne(600000) }
         catch [Threading.AbandonedMutexException] { $locked = $true; $abandoned = $true }
         if (-not $locked) { throw "PCH creation lock timed out: $Pch" }
-        Invoke-MsvcPchMakeCore -Pch $Pch -Source $Source -CompileParameters $CompileParameters `
+        $created = Invoke-MsvcPchMakeCore -Pch $Pch -Source $Source -CompileParameters $CompileParameters `
             -CompileScript $CompileScript -Prefix $Prefix -DependencyPath $DependencyPath -ForceRebuild:$abandoned
+        if ($created) { return $created }
+        if (Test-Path -LiteralPath "$Pch.disabled") { return }
+        $creator = Get-MsvcPchCreatorSource -Pch $Pch -SourceList $SourceList -ObjDir $UseParameters.ObjDir
+        if (-not $creator) { return }
+        $parameters = $UseParameters.Clone()
+        $parameters.ExtraFlags = $parameters.ExtraFlags.Replace('{0}', (Get-MsvcPchHeader $DependencyPath.Value))
+        # 関数の戻り値へコンパイラの標準出力を混入させない。
+        & $CompileScript @parameters -Sources ('"{0}"' -f $creator) -PchDependencyFile $DependencyPath.Value | Out-Host
+        $stem = [IO.Path]::GetFileNameWithoutExtension($creator)
+        [pscustomobject]@{
+            Source = (Resolve-Path -LiteralPath $creator).Path
+            Object = [IO.Path]::GetFullPath([IO.Path]::Combine((Get-Location).Path, $UseParameters.ObjDir, "$stem.obj"))
+            ExitCode = $LASTEXITCODE
+        }
     }
     finally {
         if ($locked) { $mutex.ReleaseMutex() }
@@ -118,6 +163,10 @@ function Invoke-MsvcPchMakeCore {
                     $matchesPrefix = $creatorPrefix[$i] -ceq $Prefix[$i]
                 }
                 if ($matchesPrefix) {
+                    # 作成元が別のディレクトリにある場合、その条件はここからは分からないため、前回の条件を使う。
+                    if ($parameters.ObjDir -ne $previous.Parameters.ObjDir) {
+                        $parameters.Condition = [string]$previous.Parameters.Condition
+                    }
                     $parameters.Sources = $creator
                     $parameters.ObjDir = $previous.Parameters.ObjDir
                 }

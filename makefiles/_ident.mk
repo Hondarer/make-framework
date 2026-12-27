@@ -167,6 +167,11 @@ MAKEFW_EXTRA_OBJS += $(_IDENT_MANIFEST_OBJ)
 # _ident_manifest.c does not yet exist so the recipe always runs regardless.
 _IDENT_SUBDIR_IDENT_FILES := $(shell find . -name "*.ident" -type f 2>/dev/null)
 
+# 指定から外れたソースの .ident は、同じ make の中で削除される (_place_srcs.mk)。
+# 列挙した後に消えても make を止めない空の規則と、一覧を作り直す前提条件を加える。
+$(_IDENT_SUBDIR_IDENT_FILES):
+$(_IDENT_MANIFEST_C): $(if $(strip $(_MAKEFW_STALE_IMPORTS)),_makefw_remove_stale_imports)
+
 # ローカル .ident + サブディレクトリ .ident + 静的ライブラリ変更 (.a/.lib) + .ident_srcs が揃ったら manifest を生成
 # Generate manifest when local, subdirectory .ident, static lib archives, and .ident_srcs are ready
 $(_IDENT_MANIFEST_C): $(_IDENT_LOCAL_IDENT_FILES) $(_IDENT_SUBDIR_IDENT_FILES) $(wildcard $(_IDENT_STATIC_SRCS)) $(_IDENT_LINK_STATIC_LIBS) $(_IDENT_REV_FILE) $(call _makefw_escape_paths,$(MAKEFILE_LIST)) | $(OBJDIR)
@@ -182,14 +187,24 @@ $(_IDENT_MANIFEST_C): $(_IDENT_LOCAL_IDENT_FILES) $(_IDENT_SUBDIR_IDENT_FILES) $
 		--out "$@"
 
 # manifest のコンパイル
+# 作ったときの条件を、ほかのオブジェクトと同じ変数の定義で _ident_manifest.d に残し、次の make で比べる
+# (_compile_conditions.mk)。ヘッダーを読まないソースなので、.d には条件だけを書く。
+# 条件はコンパイルの前に別のファイルへ書き、成功した後に置き換える。-n では書かない。
+# _ident_manifest.d は入力ではないため、MAKEFILE_LIST には残さない。
 # Compile the manifest
+_IDENT_MANIFEST_DEP := $(OBJDIR)/_ident_manifest.d
+_IDENT_MAKEFILE_LIST := $(MAKEFILE_LIST)
+include $(wildcard $(_IDENT_MANIFEST_DEP))
+MAKEFILE_LIST := $(_IDENT_MAKEFILE_LIST)
+_ident_manifest_config = $(call _makefw_compile_config,CC,$(CFLAGS))
+_ident_dry_run = $(findstring n,$(filter-out --%,$(firstword $(MAKEFLAGS))))
+_ident_write_expected_config = $(if $(_ident_dry_run),,$(file >$(_IDENT_MANIFEST_DEP).expected,_MAKEFW_COMPILED_CONFIG_$(@F) := $(_ident_manifest_config)))
+$(_IDENT_MANIFEST_OBJ): $(_IDENT_MANIFEST_C) $(call _makefw_config_prerequisite,$(notdir $(_IDENT_MANIFEST_OBJ)),$(_ident_manifest_config)) | $(OBJDIR)
 ifdef PLATFORM_LINUX
-$(_IDENT_MANIFEST_OBJ): $(_IDENT_MANIFEST_C) | $(OBJDIR)
-	@$(CC) $(CFLAGS) -c -o "$@" "$<"
+	@$(_ident_write_expected_config)$(CC) $(CFLAGS) -c -o "$@" "$<" && mv -f "$(_IDENT_MANIFEST_DEP).expected" "$(_IDENT_MANIFEST_DEP)"
 
 else ifdef PLATFORM_WINDOWS
-$(_IDENT_MANIFEST_OBJ): $(_IDENT_MANIFEST_C) | $(OBJDIR)
-	@set -o pipefail; MSYS_NO_PATHCONV=1 $(CC) $(CFLAGS) /Fd:"$(OBJDIR)/_ident_manifest.pdb" /c /Fo"$@" "$<" 2>&1 | $(MAKEFW_POWERSHELL_COMMAND) -File "$(MSVC_OUTPUT_FILTER_SCRIPT)" -InputEncoding ConsoleOutput
+	@$(_ident_write_expected_config)set -o pipefail; MSYS_NO_PATHCONV=1 $(CC) $(CFLAGS) /Fd:"$(OBJDIR)/_ident_manifest.pdb" /c /Fo"$@" "$<" 2>&1 | $(MAKEFW_POWERSHELL_COMMAND) -File "$(MSVC_OUTPUT_FILTER_SCRIPT)" -InputEncoding ConsoleOutput && mv -f "$(_IDENT_MANIFEST_DEP).expected" "$(_IDENT_MANIFEST_DEP)"
 
 endif
 

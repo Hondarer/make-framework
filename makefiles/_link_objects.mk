@@ -13,18 +13,7 @@ _makefw_link_state = $(OBJDIR)/$(notdir $(1)).link.mk
 _makefw_link_extra_inputs = $(strip $(MAKEFW_EXTRA_OBJS) $(if $(filter $(notdir $(1)),$(MAKEFW_STATIC_TARGETS)),$(RESOURCE_OBJS),$(LINK_INPUTS)))
 _makefw_link_expected = $(sort $(patsubst ./%,%,$(OBJS) $(call _makefw_link_extra_inputs,$(1))))
 
-# % を先に保護し、Make の再読取で意味が変わらない表現へ変換する。
-# strip/sort は引数内の空白やリンク順を変えるため使用しない。
-_makefw_link_empty :=
-_makefw_link_space := $(_makefw_link_empty) $(_makefw_link_empty)
-_makefw_link_hash := \#
-_makefw_link_dollar := $$
-define _makefw_link_newline
-
-
-endef
-_makefw_link_tab := $(_makefw_link_empty)	$(_makefw_link_empty)
-_makefw_link_encode = $(subst $(_makefw_link_newline),%0A,$(subst $(_makefw_link_tab),%09,$(subst $(_makefw_link_space),%20,$(subst |,%7C,$(subst ',%27,$(subst ",%22,$(subst $(_makefw_link_hash),%23,$(subst $(_makefw_link_dollar),%24,$(subst \,%5C,$(subst %,%25,$(1)))))))))))
+# 指定の符号化 (_makefw_link_encode) は _path_functions.mk で定義する。
 _makefw_link_kind = $(if $(filter $(notdir $(1)),$(MAKEFW_STATIC_TARGETS)),static,$(MAKEFW_LINK_KIND))
 _makefw_link_tool = $(if $(filter static,$(call _makefw_link_kind,$(1))),$(AR),$(if $(filter executable,$(MAKEFW_LINK_KIND)),$(LD),$(if $(PLATFORM_LINUX),$(CC),$(LD))))
 # EXE のリンクだけに _WIN32_MANIFEST_LDFLAGS を加える。DLL と静的ライブラリには加えない

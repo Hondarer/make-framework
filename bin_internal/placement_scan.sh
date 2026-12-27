@@ -1,11 +1,16 @@
 #!/bin/bash
 # コピーで引き込んだソース (CP_SRCS) の配置の記録を、現在の状態と照合するスクリプト
 # 引数: $1=記録のディレクトリ (obj/.placement)
-# 出力: 記録 1 件につき 0 個または 1 個の語と、末尾の完了の印
+# 出力: 次の 2 種類の語と、末尾の完了の印
+# - いまも引き込むソースの作り直しの判定 (記録 1 件につき 0 個または 1 個)
 #   fresh|<コピーの名前>|<コピー元>   入力もコピーも記録と一致する (作り直さない)
 #   edited|<コピーの名前>|<コピー元>  入力は記録と一致し、コピーだけが記録と異なる (手で編集された)
 #   (語なし)                          それ以外 (作り直す)
-#   __MAKEFW_PLACEMENT_SCAN_OK__      走査が最後まで終わった印
+# - 指定から外れたコピーの片付けの判定 (記録 1 件につき必ず 1 個。コピー元は調べない)
+#   intact|<コピーの名前>             コピーが記録と一致する (作ったまま)
+#   modified|<コピーの名前>           コピーが記録と異なる、または記録を解釈できない
+#   gone|<コピーの名前>               コピーがない、またはリンクに置き換わっている
+# - __MAKEFW_PLACEMENT_SCAN_OK__      走査が最後まで終わった印
 #
 # make の解析時に呼ばれるため、ファイルを作らず、変更しない (make -n でも実行される)。
 # Windows (MSYS) では外部コマンドの起動が 1 回数十 [ms] かかる。
@@ -14,6 +19,8 @@
 
 record_dir="$1"
 
+recorded_names=()
+recorded_stats=()
 names=()
 sources=()
 source_stats=()
@@ -46,6 +53,11 @@ for record in "$record_dir"/*.record; do
         IFS= read -r filter_stat
     } < "$record"
 
+    [[ "$header" == "makefw-placement 1" ]] || copy_stat=""
+    recorded_names+=("$name")
+    recorded_stats+=("$copy_stat")
+    paths+=("$name")
+
     # 記録の形式、inject ファイルとフィルター ファイルの有無が現在と異なる記録は、作り直しの対象にする。
     [[ "$header" == "makefw-placement 1" ]] || continue
     [[ "$source_line" == "source "?* ]] || continue
@@ -64,7 +76,7 @@ for record in "$record_dir"/*.record; do
     source_stats+=("$source_stat")
     copy_stats+=("$copy_stat")
     filter_stats+=("$filter_stat")
-    paths+=("${source_line#source }" "$name")
+    paths+=("${source_line#source }")
 done
 
 # 更新日時とサイズを、1 回の stat でまとめて取得する。
@@ -91,6 +103,17 @@ for index in "${!names[@]}"; do
         printf 'fresh|%s|%s\n' "$name" "$source"
     else
         printf 'edited|%s|%s\n' "$name" "$source"
+    fi
+done
+
+for index in "${!recorded_names[@]}"; do
+    name="${recorded_names[$index]}"
+    if [[ -L "$name" || ! -f "$name" ]]; then
+        printf 'gone|%s\n' "$name"
+    elif [[ -n "${recorded_stats[$index]}" && "${current[$name]}" == "${recorded_stats[$index]}" ]]; then
+        printf 'intact|%s\n' "$name"
+    else
+        printf 'modified|%s\n' "$name"
     fi
 done
 

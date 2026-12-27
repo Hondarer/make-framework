@@ -120,3 +120,22 @@ _makefw_normalize_encoded_path = $(call _makefw_path_without_space,$(if $(and $(
 # $(1): 単一のパス (空白は保護の有無を問わない)、$(2): エラー表示用の変数名 (省略可)
 # $(3): 空でなければビルドのパスとして扱う (省略可)
 _makefw_normalize_path = $(call _makefw_decode_path,$(call _makefw_normalize_encoded_path,$(call _makefw_encode_path,$(call _makefw_unescape_path,$(strip $(1)))),$(2),$(3)))
+
+# 値を変数の定義としてファイルに保存し、次の make で読み直して比べるための符号化。
+# リンクの構成 (_link_objects.mk) と、.gitignore に書いた一覧 (_gitignore.mk) の保存に使う。
+# % を先に保護し、Make の再読取で意味が変わらない表現へ変換する。
+# strip/sort は引数内の空白やリンク順を変えるため使用しない。
+_makefw_link_empty :=
+_makefw_link_space := $(_makefw_link_empty) $(_makefw_link_empty)
+_makefw_link_hash := \#
+_makefw_link_dollar := $$
+define _makefw_link_newline
+
+
+endef
+_makefw_link_tab := $(_makefw_link_empty)	$(_makefw_link_empty)
+_makefw_link_encode = $(subst $(_makefw_link_newline),%0A,$(subst $(_makefw_link_tab),%09,$(subst $(_makefw_link_space),%20,$(subst |,%7C,$(subst ',%27,$(subst ",%22,$(subst $(_makefw_link_hash),%23,$(subst $(_makefw_link_dollar),%24,$(subst \,%5C,$(subst %,%25,$(1)))))))))))
+
+# 2 つの値が同じなら、空でない値を返す。値の全体を区切り文字 | で囲み、互いに含むことで判定する。
+# filter と異なり、% と空白を特別に扱わない。
+_makefw_same_value = $(and $(findstring |$(1)|,|$(2)|),$(findstring |$(2)|,|$(1)|))

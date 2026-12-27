@@ -11,7 +11,13 @@
 # 使用方法:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File msvc_compile.ps1 `
 #       -Compiler "cl" -Flags "/EHsc /MP /FS" -ObjDir "obj/md" `
-#       -Sources "foo.c bar.c baz.c" [-ExtraFlags "-D_IN_TEST_SRC"]
+#       -Sources "foo.c bar.c baz.c" [-ExtraFlags "-D_IN_TEST_SRC"] [-ConditionFile "obj/md/target.condition"]
+#
+# 更新時刻と、作ったときの条件
+# - .obj と .d の更新時刻は、コンパイルを始めた時刻にそろえる。コンパイルの途中で変わったヘッダーを、
+#   次の make で見つけるためである。PCH を使う .obj は、PCH の時刻との新しいほうにする。
+# - コンパイルの直前に .obj と .d を削除し、.obj ができたソースだけに .d を書く。
+# - .d の末尾に、make が求めた条件 (-ConditionFile) を変数の定義として書く (makefiles/_compile_conditions.mk)。
 
 param(
     [string]$Compiler = "cl",
@@ -24,7 +30,11 @@ param(
     [switch]$DisablePch,
     [string]$PchDependencyFile = "",
     [string]$PchRoot = "",
-    [switch]$PchCreation
+    [switch]$PchCreation,
+    [string]$ConditionFile = "",
+    # -ConditionFile の内容と、始めた時刻 (UTC の Ticks)。このスクリプトが自分を呼び直すときに渡す。
+    [string]$Condition = "",
+    [long]$StartedTicks = 0
 )
 
 . "$PSScriptRoot/_msvc_utils.ps1"
@@ -54,6 +64,11 @@ if (-not (Test-Path $ObjDir)) {
     New-Item -ItemType Directory -Path $ObjDir -Force | Out-Null
 }
 
+# 始めた時刻は、PCH が最新かどうかを調べるより前に測る。
+if ($StartedTicks -eq 0 -and -not $DryRun) { $StartedTicks = Get-MsvcStartedTicks $ObjDir }
+# make の file 関数は、Windows では改行を CRLF で書く。
+if ($ConditionFile -ne '') { $Condition = [IO.File]::ReadAllText([IO.Path]::Combine((Get-Location).Path, $ConditionFile)).Trim() }
+
 # app/framework、prod/test を区別せず、同じ設定と include 接頭辞の群で PCH を作る。
 # 作成元も実際のソースとしてコンパイルし、その .obj を従来どおりリンクする。
 # /Yu は指定ヘッダーまでの前処理を置き換えるため、接頭辞が一致する群だけに使う。
@@ -72,7 +87,7 @@ if (-not $DisablePch -and -not $DryRun -and $env:MAKEFW_MSVC_PCH -ne '0' -and
     if ($Flags -match '(?i)/MP(\d+)') { $parallelism = [int]$Matches[1] }
     foreach ($group in $groups) {
         $common = @{ Compiler = $Compiler; Flags = $Flags; ObjDir = $ObjDir
-                     ExtraFlags = $ExtraFlags; WorkspaceDir = $WorkspaceDir; DisablePch = $true }
+                     ExtraFlags = $ExtraFlags; WorkspaceDir = $WorkspaceDir; DisablePch = $true; Condition = $Condition }
         if ($group.Prefix.Count -eq 0) {
             $plainSources += $group.Sources
             continue
@@ -102,12 +117,17 @@ if (-not $DisablePch -and -not $DryRun -and $env:MAKEFW_MSVC_PCH -ne '0' -and
         # see: https://learn.microsoft.com/en-us/cpp/build/reference/yl-inject-pch-reference-for-debug-library
         $common.ExtraFlags = "$ExtraFlags /Yl- /Yc`"$header`" /Fp`"$pch`""
         $dependency = ''
+        # PCH を作り直さずに作成元のソースだけをコンパイルする場合の指定。{0} はヘッダーの名前になる。
+        $use = $common.Clone()
+        $use.Flags = $canonicalFlags
+        $use.ExtraFlags = "$ExtraFlags /Yl- /Yu`"{0}`" /Fp`"$pch`""
+        $use.StartedTicks = $StartedTicks
         $created = Invoke-MsvcPchMake -Pch $pch -Source $group.Sources[0] -CompileParameters $common -CompileScript $PSCommandPath `
-            -Prefix $group.Prefix -DependencyPath ([ref]$dependency)
+            -Prefix $group.Prefix -DependencyPath ([ref]$dependency) -SourceList $group.Sources -UseParameters $use
+        if ($created -and $created.ExitCode) { exit $created.ExitCode }
         if (Test-Path -LiteralPath "$pch.disabled") { $plainSources += $group.Sources; continue }
-        $header = (Get-Content -LiteralPath $dependency -Raw -Encoding UTF8 | ConvertFrom-Json).MakefwPchHeader
-        $common.Flags = $canonicalFlags
-        $common.ExtraFlags = "$ExtraFlags /Yl- /Yu`"$header`" /Fp`"$pch`""
+        $common = $use
+        $common.ExtraFlags = $use.ExtraFlags.Replace('{0}', (Get-MsvcPchHeader $dependency))
         $remainingSources = @($group.Sources | Where-Object {
             $sourcePath = (Resolve-Path -LiteralPath $_).Path
             $objectPath = [IO.Path]::GetFullPath((Join-Path $ObjDir ([IO.Path]::GetFileNameWithoutExtension($_) + '.obj')))
@@ -123,7 +143,7 @@ if (-not $DisablePch -and -not $DryRun -and $env:MAKEFW_MSVC_PCH -ne '0' -and
     }
     if ($plainSources.Count) {
         & $PSCommandPath -Compiler $Compiler -Flags $Flags -ObjDir $ObjDir -ExtraFlags $ExtraFlags `
-            -WorkspaceDir $WorkspaceDir -DisablePch `
+            -WorkspaceDir $WorkspaceDir -DisablePch -Condition $Condition -StartedTicks $StartedTicks `
             -Sources (($plainSources | ForEach-Object { '"{0}"' -f $_ }) -join ' ')
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
@@ -168,8 +188,15 @@ if ($DryRun) {
 }
 
 # 前回の JSON を今回の成功した依存情報と誤認しない。
+# .obj と .d も削除し、失敗したソースに、前回の .obj と条件を残さない。
+# PCH の作成元の .obj は、ほかのディレクトリの処理が有無を調べるため、PCH ごとの排他の中でだけ
+# ここを通る (_msvc_pch.ps1)。
 foreach ($src in $sourceList) {
-    Remove-Item -LiteralPath (Join-Path $ObjDir ([IO.Path]::GetFileName($src) + '.json')) -Force -ErrorAction SilentlyContinue
+    $stem = [IO.Path]::GetFileNameWithoutExtension($src)
+    foreach ($name in ([IO.Path]::GetFileName($src) + '.json'), "$stem.d", "$stem.obj") {
+        $path = Join-Path $ObjDir $name
+        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force -ErrorAction Stop }
+    }
 }
 
 # コンパイル実行して出力をキャプチャ
@@ -239,6 +266,20 @@ $warnings = Get-MsvcWarningMap -Sources $sourceList -Includes $dependencyInclude
     -DependenciesComplete $dependenciesComplete -Diagnostics $diagnostics.ToArray()
 Update-MsvcWarningFiles -Sources $sourceList -Warnings $warnings
 
+# 使った PCH と作った PCH のパス
+$pchPath = ''
+if ("$Flags $ExtraFlags" -match '/Fp"([^"]+)"') { $pchPath = $Matches[1] }
+$objectTime = [DateTime]::new($StartedTicks, [DateTimeKind]::Utc)
+if ($pchPath -ne '' -and (Test-Path -LiteralPath $pchPath)) {
+    if ($PchCreation -and $compileExitCode -eq 0) {
+        # 作成の途中で変わったヘッダーを、次の PCH の更新の判定で見つける。
+        [IO.File]::SetLastWriteTimeUtc((Resolve-Path -LiteralPath $pchPath).ProviderPath, $objectTime)
+    }
+    # PCH より古い時刻にすると、毎回コンパイルし直すことになる。
+    $pchTime = [IO.File]::GetLastWriteTimeUtc((Resolve-Path -LiteralPath $pchPath).ProviderPath)
+    if ($pchTime -gt $objectTime) { $objectTime = $pchTime }
+}
+
 # ワークスペースの判定は長い形式で行い、.d には呼び出し元の表記で書き出す。
 $workspaceCaller = $WorkspaceDir.Replace('\', '/').TrimEnd('/')
 $workspaceLong = $workspaceCaller
@@ -253,6 +294,8 @@ foreach ($src in $sourceList) {
     $srcNameNoExt = [System.IO.Path]::GetFileNameWithoutExtension($src)
     $objPath = (Join-Path $ObjDir "$srcNameNoExt.obj").Replace('\', '/')
     $dPath = Join-Path $ObjDir "$srcNameNoExt.d"
+    # 失敗したソースには .d を書かない。次の make が必ずコンパイルし直す。
+    if (-not (Test-Path -LiteralPath $objPath)) { continue }
 
     $includes = @()
 
@@ -286,12 +329,14 @@ foreach ($src in $sourceList) {
         [void]$sb.Append("`n${inc}:`n")
     }
 
-    [System.IO.File]::WriteAllText($dPath, $sb.ToString(), $utf8NoBom)
+    if ($Condition -ne '') {
+        [void]$sb.Append("`n_MAKEFW_COMPILED_CONFIG_${srcNameNoExt}.obj := ${Condition}`n")
+    }
 
-    # .d のタイムスタンプを .obj と同じにする
-    if (Test-Path $objPath) {
-        $objTime = (Get-Item $objPath).LastWriteTime
-        (Get-Item $dPath).LastWriteTime = $objTime
+    # .d と .obj の時刻を、コンパイルを始めた時刻にそろえる
+    [System.IO.File]::WriteAllText($dPath, $sb.ToString(), $utf8NoBom)
+    foreach ($path in $dPath, $objPath) {
+        [IO.File]::SetLastWriteTimeUtc((Resolve-Path -LiteralPath $path).ProviderPath, $objectTime)
     }
 }
 

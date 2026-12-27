@@ -53,7 +53,8 @@ try {
     if ($LASTEXITCODE -or (Get-Item $pch.FullName).LastWriteTimeUtc -le $metadataTime) { throw 'invalid dependency metadata allowed stale PCH reuse' }
     Remove-Item -LiteralPath $pch.FullName
     $dirtyScript = Join-Path (Split-Path $script) 'find_dirty_srcs.sh'
-    $dirty = @(& (Get-Command bash).Source $dirtyScript 'first.cc second.cc' 'obj/md' $root)
+    [IO.File]::WriteAllText("$root/dirty.list", "first.cc second.cc`r`n", $utf8)
+    $dirty = @(& (Get-Command bash).Source $dirtyScript 'dirty.list' 'obj/md' $root)
     if ($LASTEXITCODE -or $dirty.Count -ne 2) { throw 'missing PCH not detected by incremental build' }
     & $script -Flags $flags -ObjDir 'obj/md' -Sources 'first.cc second.cc' -WorkspaceDir $root
     if ($LASTEXITCODE -or -not (Test-Path $pch.FullName)) { throw 'missing PCH not regenerated' }
@@ -135,6 +136,119 @@ try {
     if (@(Get-ChildItem "$root/concurrent/obj/md" -Filter '*.pch').Count -ne 1) { throw 'concurrent creation duplicated PCH' }
     $creations = @(Select-String -Path "$root/three/build.log", "$root/four/build.log" -SimpleMatch '/Yc"common.h"')
     if ($creations.Count -ne 1) { throw 'concurrent callers regenerated shared PCH' }
+    # 更新時刻と、作ったときの条件 (-ConditionFile)
+    # 作成元のディレクトリ (creator) と、同じ PCH を使うディレクトリ (user) で確かめる。
+    $timesRoot = "$root/times"
+    [IO.Directory]::CreateDirectory($timesRoot) | Out-Null
+    [IO.File]::WriteAllText("$timesRoot/times.h", "#pragma once`nstruct Times { int value; };`n", $utf8)
+    $timesFlags = '/nologo /EHsc /MD /Zi /FS /MP1 /I".." /Fd"' + $timesRoot + '/shared.pdb"'
+    $compileTimes = {
+        param([string]$Part, [string]$Sources, [string]$ConditionText)
+        $directory = "$timesRoot/$Part"
+        [IO.File]::WriteAllText("$directory/$Part.condition", "$ConditionText`r`n", $utf8)
+        Push-Location $directory
+        [Environment]::CurrentDirectory = $directory
+        try {
+            & $script -Flags $timesFlags -ObjDir 'obj/md' -Sources $Sources -WorkspaceDir $root -PchRoot $timesRoot `
+                -ConditionFile "$directory/$Part.condition" | Out-Host
+            $LASTEXITCODE
+        }
+        finally { Pop-Location; [Environment]::CurrentDirectory = $root }
+    }
+    $timeOf = { param([string]$Path) [IO.File]::GetLastWriteTimeUtc($Path) }
+    $conditionOf = {
+        param([string]$Path)
+        @(Get-Content -LiteralPath $Path -Encoding UTF8 | Where-Object { $_.StartsWith('_MAKEFW_COMPILED_CONFIG_') })
+    }
+    foreach ($part in 'creator', 'user') {
+        [IO.Directory]::CreateDirectory("$timesRoot/$part") | Out-Null
+        foreach ($name in 'first', 'second') {
+            [IO.File]::WriteAllText("$timesRoot/$part/$name.cc", "#include <times.h>`nint ${part}_$name() { return sizeof(Times); }`n", $utf8)
+        }
+    }
+    if ((& $compileTimes 'creator' 'first.cc second.cc' 'v1|flags=creator') -ne 0) { throw 'timed compilation failed' }
+    $timesPch = (Get-ChildItem "$timesRoot/obj/md" -Filter '*.pch').FullName
+    foreach ($name in 'first', 'second') {
+        $object = "$timesRoot/creator/obj/md/$name"
+        if ((& $timeOf "$object.obj") -ne (& $timeOf "$object.d")) { throw "$name dependency time differs from the object" }
+        # cl.exe は、コンパイルの途中で依存関係の JSON を書く。始めた時刻は、それより前になる。
+        if ((& $timeOf "$object.obj") -ge (& $timeOf "$object.cc.json")) { throw "$name object time is not the start of the compilation" }
+        if ((& $timeOf "$object.obj") -lt (& $timeOf $timesPch)) { throw "$name object is older than its PCH" }
+        $recorded = @(& $conditionOf "$object.d")
+        if ($recorded.Count -ne 1 -or $recorded[0] -cne "_MAKEFW_COMPILED_CONFIG_$name.obj := v1|flags=creator") { throw "$name condition was not recorded: $recorded" }
+    }
+    if ((& $timeOf $timesPch) -ge (& $timeOf "$timesRoot/creator/obj/md/first.cc.json")) { throw 'PCH time is not the start of the compilation' }
+
+    # 別のディレクトリが PCH を作り直すと、作成元のオブジェクトには前回の条件が残る。
+    Start-Sleep -Milliseconds 1100
+    [IO.File]::AppendAllText("$timesRoot/times.h", "`n", $utf8)
+    $previousTime = & $timeOf $timesPch
+    if ((& $compileTimes 'user' 'first.cc second.cc' 'v1|flags=user') -ne 0) { throw 'shared PCH regeneration failed' }
+    if ((& $timeOf $timesPch) -le $previousTime) { throw 'shared PCH was not regenerated' }
+    foreach ($part in 'creator', 'user') {
+        $recorded = @(& $conditionOf "$timesRoot/$part/obj/md/first.d")
+        if ($recorded.Count -ne 1 -or $recorded[0] -cne "_MAKEFW_COMPILED_CONFIG_first.obj := v1|flags=$part") { throw "$part condition changed: $recorded" }
+    }
+
+    # PCH が最新なら、作成元のソースだけの変更で PCH を作り直さない。
+    # 作成元のオブジェクトは、PCH ごとの排他を得るまで削除しない。
+    $previousTime = & $timeOf $timesPch
+    $creatorObject = "$timesRoot/creator/obj/md/first.obj"
+    $creatorTime = & $timeOf $creatorObject
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $key = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($timesPch.Replace('\', '/').ToLowerInvariant()))).Replace('-', '') }
+    finally { $sha.Dispose() }
+    $mutex = [Threading.Mutex]::new($false, "Local\makefw.pch.$key")
+    if (-not $mutex.WaitOne(60000)) { throw 'PCH mutex is held by another process' }
+    try {
+        $command = "& '$script' -Flags '$timesFlags' -ObjDir 'obj/md' -Sources 'first.cc' -WorkspaceDir '$root' -PchRoot '$timesRoot' -ConditionFile '$timesRoot/creator/creator.condition'`nexit `$LASTEXITCODE`n"
+        [IO.File]::WriteAllText("$timesRoot/creator/run.ps1", $command, [Text.UTF8Encoding]::new($true))
+        $child = Start-Process powershell -PassThru -WorkingDirectory "$timesRoot/creator" `
+            -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $timesRoot + '/creator/run.ps1"')) `
+            -RedirectStandardOutput "$timesRoot/creator/build.log" -RedirectStandardError "$timesRoot/creator/error.log"
+        $null = $child.Handle
+        $children += $child
+        if ($child.WaitForExit(5000)) { throw 'creator compilation did not wait for the PCH mutex' }
+        if (-not (Test-Path -LiteralPath $creatorObject) -or (& $timeOf $creatorObject) -ne $creatorTime) { throw 'creator object was changed outside the PCH mutex' }
+    }
+    finally { $mutex.ReleaseMutex(); $mutex.Dispose() }
+    if (-not $child.WaitForExit(120000) -or $child.ExitCode -ne 0) {
+        Get-Content "$timesRoot/creator/build.log", "$timesRoot/creator/error.log" -ErrorAction SilentlyContinue | Write-Output
+        throw 'creator-only compilation failed'
+    }
+    if ((& $timeOf $creatorObject) -le $creatorTime) { throw 'creator object was not compiled again' }
+    if ((& $timeOf $timesPch) -ne $previousTime) { throw 'creator-only compilation regenerated PCH' }
+    # 作成元のコンパイルは、排他を持つ関数 (Invoke-MsvcPchMake) の中で終わる。
+    . "$(Split-Path $script)/_msvc_utils.ps1"
+    . "$(Split-Path $script)/_msvc_pch.ps1"
+    $receipt = Get-Content -LiteralPath "$timesPch.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+    $compileParameters = @{}
+    foreach ($property in $receipt.Parameters.PSObject.Properties) {
+        if ($property.Name -ne 'Sources') { $compileParameters[$property.Name] = $property.Value }
+    }
+    $useParameters = $compileParameters.Clone()
+    $useParameters.ExtraFlags = $compileParameters.ExtraFlags -replace '/Yc"[^"]+"', '/Yu"{0}"'
+    $dependency = ''
+    Push-Location "$timesRoot/creator"
+    [Environment]::CurrentDirectory = "$timesRoot/creator"
+    try {
+        $created = Invoke-MsvcPchMake -Pch $timesPch.Replace('\', '/') -Source 'first.cc' -CompileParameters $compileParameters `
+            -CompileScript $receipt.Script -Prefix @($receipt.Prefix) -DependencyPath ([ref]$dependency) `
+            -SourceList @('first.cc', 'second.cc') -UseParameters $useParameters
+    }
+    finally { Pop-Location; [Environment]::CurrentDirectory = $root }
+    if (-not $created -or $created.ExitCode -ne 0 -or [IO.Path]::GetFileName($created.Source) -ne 'first.cc') { throw 'creator was not compiled inside the PCH mutex' }
+    if ((& $timeOf $timesPch) -ne $previousTime) { throw 'creator-only compilation regenerated PCH' }
+
+    # 失敗したソースには .obj と .d を残さず、成功したソースには条件を書く。
+    [IO.File]::WriteAllText("$timesRoot/user/good.cc", "int good() { return 0; }`n", $utf8)
+    [IO.File]::WriteAllText("$timesRoot/user/bad.cc", "int bad() { return 0; }`n", $utf8)
+    if ((& $compileTimes 'user' 'good.cc bad.cc' 'v1|flags=before') -ne 0) { throw 'plain compilation failed' }
+    [IO.File]::WriteAllText("$timesRoot/user/bad.cc", "#error broken`n", $utf8)
+    if ((& $compileTimes 'user' 'good.cc bad.cc' 'v1|flags=after') -eq 0) { throw 'broken source was accepted' }
+    if ((Test-Path "$timesRoot/user/obj/md/bad.obj") -or (Test-Path "$timesRoot/user/obj/md/bad.d")) { throw 'failed source kept its previous outputs' }
+    if (@(& $conditionOf "$timesRoot/user/obj/md/good.d")[0] -cne '_MAKEFW_COMPILED_CONFIG_good.obj := v1|flags=after') { throw 'succeeded source lost its condition' }
+    # 更新時刻と、作ったときの条件の確認はここまで
     $value = 0
     foreach ($part in 'quote_one', 'quote_two') {
         $value++
@@ -178,7 +292,7 @@ try {
     & $script -Flags ($flags + ' /FI"common.h"') -ObjDir 'obj/forced' -Sources 'first.cc second.cc' -WorkspaceDir $root
     if ($LASTEXITCODE) { throw 'forced include prevented compilation' }
     if (-not (Test-Path obj/forced/first.obj) -or -not (Test-Path obj/forced/second.obj)) { throw 'fallback objects missing' }
-    Write-Output 'PASS: automatic PCH, dependencies, incremental linking, comments, shared directories, concurrent creation, guarded includes'
+    Write-Output 'PASS: automatic PCH, dependencies, incremental linking, comments, shared directories, concurrent creation, guarded includes, object times and conditions'
 }
 finally {
     foreach ($child in $children) {
