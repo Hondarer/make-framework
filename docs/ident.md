@@ -230,5 +230,3 @@ Table: IDENT 関連ファイルとその役割
   動作確認が必要な場合は `readelf -p .ident <file>` で .ident セクションの有無を確認してください。
 - **git hash**: `.git/HEAD` の変更時のみ rev ファイルを再生成します。  
   新しいコミット後にハッシュを最新にするには `make IDENT=1` を再実行してください。
-- **IDENT なし → `IDENT=1` 切り替え**: 過去に IDENT なしでビルドした場合、  
-  `make clean IDENT=1 && make IDENT=1` でフル リビルドしてください。

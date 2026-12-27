@@ -99,12 +99,9 @@ class Probe:
 
 
 def snapshot(root):
-    """ファイルとディレクトリの一覧、ファイルの更新時刻と内容を返す。
-
-    ディレクトリの更新時刻は比べない。make -n も、長いソースの一覧を渡すファイルを作って消すため、更新時刻だけが変わる。
-    """
-    return {path.relative_to(root).as_posix(): (path.lstat().st_mtime_ns, path.read_bytes()) if path.is_file() else None
-            for path in root.rglob("*")}
+    """ファイルとディレクトリの一覧、更新時刻、ファイルの内容を返す。"""
+    return {path.relative_to(root).as_posix(): (path.lstat().st_mtime_ns, path.read_bytes() if path.is_file() else None)
+            for path in (root, *root.rglob("*"))}
 
 
 def check_conditions(workspace):
