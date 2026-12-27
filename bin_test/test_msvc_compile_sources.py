@@ -2,10 +2,13 @@
 import os
 import pathlib
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+
+BASH = shutil.which("bash") or "bash"
 
 
 class MsvcCompileSourcesTest(unittest.TestCase):
@@ -164,7 +167,7 @@ generate:
         """一覧のファイルを読めないとき、スクリプトは 0 以外で終わる。"""
         script = pathlib.Path(__file__).resolve().parents[1] / 'bin_internal' / 'find_dirty_srcs.sh'
         result = subprocess.run(
-            ['bash', script.as_posix(), 'obj', self.tools.as_posix(), '--list', (self.tools / 'missing.list').as_posix()],
+            [BASH, script.as_posix(), 'obj', self.tools.as_posix(), '--list', (self.tools / 'missing.list').as_posix()],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding='utf-8', errors='replace')
         self.assertNotEqual(0, result.returncode)
         self.assertEqual('', result.stdout)
@@ -175,7 +178,7 @@ generate:
         sources = self.tools / 'crlf.list'
         sources.write_bytes(b'first.c second.c\r\n')
         result = subprocess.run(
-            ['bash', script.as_posix(), 'obj', self.tools.as_posix(), '--list', sources.as_posix()],
+            [BASH, script.as_posix(), 'obj', self.tools.as_posix(), '--list', sources.as_posix()],
             cwd=self.tools, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual([b'first.c', b'second.c'], result.stdout.split(b'\n')[:-1])
