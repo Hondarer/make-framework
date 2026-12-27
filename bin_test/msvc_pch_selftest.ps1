@@ -203,7 +203,7 @@ try {
     try {
         $command = "& '$script' -Flags '$timesFlags' -ObjDir 'obj/md' -Sources 'first.cc' -WorkspaceDir '$root' -PchRoot '$timesRoot' -ConditionFile '$timesRoot/creator/creator.condition'`nexit `$LASTEXITCODE`n"
         [IO.File]::WriteAllText("$timesRoot/creator/run.ps1", $command, [Text.UTF8Encoding]::new($true))
-        $child = Start-Process powershell -PassThru -WorkingDirectory "$timesRoot/creator" `
+        $child = Start-Process powershell -WindowStyle Hidden -PassThru -WorkingDirectory "$timesRoot/creator" `
             -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $timesRoot + '/creator/run.ps1"')) `
             -RedirectStandardOutput "$timesRoot/creator/build.log" -RedirectStandardError "$timesRoot/creator/error.log"
         $null = $child.Handle
