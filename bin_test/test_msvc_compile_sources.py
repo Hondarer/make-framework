@@ -92,7 +92,7 @@ generate:
 
     def run_make(self, root, *arguments, environment=None):
         return subprocess.run(
-            ['make', *arguments], cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            ['make', '--no-print-directory', *arguments], cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             encoding='utf-8', errors='replace', env={**os.environ, **(environment or {})})
 
     def make(self, root, *arguments, environment=None):
