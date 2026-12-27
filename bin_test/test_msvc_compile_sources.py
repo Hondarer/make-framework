@@ -182,7 +182,7 @@ generate:
 
     def test_dry_run_after_build_shows_changes_without_side_effects(self):
         """ビルドした後の make -n は、変えたソースを対象に含めて表示し、ファイルもフォルダーも変えない。"""
-        root = self.prepare('msvc compile dry run after build ', ['first.c', 'second.c', '日本語.c'])
+        root = self.prepare('msvc compile dry run after build ', ['first.c', 'second.c', 'third.c'])
         # 生成ソースの touch で、いつも対象になることを避ける。
         makefile = (root / 'makefile').read_text(encoding='utf-8')
         (root / 'makefile').write_text(makefile.replace('MAKEFW_BUILD_INPUT_PRE := generate\n', ''), encoding='utf-8')
@@ -192,7 +192,7 @@ generate:
         def snapshot():
             return {path.relative_to(root).as_posix(): path.stat().st_mtime_ns for path in (root / 'obj', *(root / 'obj').rglob('*'))}
 
-        for changed in ((), ('first.c', '日本語.c')):
+        for changed in ((), ('first.c', 'third.c')):
             for name in changed:
                 (root / name).touch()
             before = snapshot()

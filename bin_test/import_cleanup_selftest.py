@@ -245,17 +245,20 @@ def check_tracked_files(workspace):
     probe.copied("copied.c")
     probe.list(*names)
     probe.make("build")
-    # Git for Windows の bin/bash.exe は、起動のたびに /usr/bin などを PATH の先頭へ加える。
-    # PATH の先頭に置いた偽のコマンドは使われないため、BASH_ENV が読み込ませる関数で差し替える。
+    # Git for Windows の bash は、起動のたびに /usr/bin などを PATH の先頭へ加えるため、PATH に置いた偽の git は使われない。
+    # sh の名前で起動した bash は BASH_ENV も読まない。複製した makefw のスクリプトに、差し替える関数を加える。
     # see: https://www.gnu.org/software/bash/manual/html_node/Bash-Startup-Files.html
-    functions = workspace.root / "functions.sh"
-    write(functions, 'git() {\n[ "$1 $2" = "ls-files -z" ] || return 1\n' + "".join(f"printf '%s\\0' {name}\n" for name in names) + "}\n")
-    probe.env["BASH_ENV"] = functions.as_posix()
+    script = workspace.home / "bin_internal/import_scan.sh"
+    original = script.read_bytes()
+    first, rest = original.split(b"\n", 1)
+    listed = "".join(f"printf '%s\\0' {name}\n" for name in names)
+    script.write_bytes(first + b"\n" + f'git() {{\n[ "$1 $2" = "ls-files -z" ] || return 1\n{listed}}}\n'.encode("utf-8") + rest)
     probe.list()
     for goal in ("build", "build", "clean"):
         output = probe.make(goal)
         assert "INFO: Removing" not in output and "WARNING" not in output, output
         assert all(exists(probe.local(name)) for name in names), f"{goal}: Git で管理しているファイルを削除しました"
+    script.write_bytes(original)
     print("PASS: Git で管理しているファイルの維持")
 
 
