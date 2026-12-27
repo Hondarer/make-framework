@@ -66,12 +66,14 @@ sys.exit(7 if fail == "1" else 0)
                 env.pop(key, None)
             if failing_date:
                 # 時刻を出力したうえで 0 以外の終了コードを返す date に差し替える。
-                fake_bin = root / "fake bin"
-                fake_bin.mkdir()
-                fake_date = fake_bin / "date"
-                fake_date.write_text("#!/bin/bash\nprintf '1700000000\\n'\nexit 1\n", encoding="utf-8", newline="\n")
-                fake_date.chmod(0o755)
-                env["PATH"] = str(fake_bin) + os.pathsep + env.get("PATH", "")
+                # Git for Windows の bin/bash.exe は、起動のたびに /usr/bin などを PATH の先頭へ加える。
+                # PATH の先頭に置いた偽のコマンドは使われないため、BASH_ENV が読み込ませる関数で差し替える。
+                # see: https://www.gnu.org/software/bash/manual/html_node/Bash-Startup-Files.html
+                functions = root / "functions.sh"
+                functions.write_text(
+                    f"date() {{ : > '{(root / 'date.called').as_posix()}'; printf '1700000000\\n'; return 1; }}\n",
+                    encoding="utf-8", newline="\n")
+                env["BASH_ENV"] = functions.as_posix()
             result = subprocess.run(
                 [BASH, str(RUNNER), *(["--progress"] if progress else []), "2", "_test_run", "one", "two"],
                 cwd=root, env=env,
@@ -79,6 +81,8 @@ sys.exit(7 if fail == "1" else 0)
                 encoding="utf-8", timeout=240,
             )
             intervals = [json.loads(path.read_text(encoding="utf-8")) for path in root.glob("*.json")]
+            if failing_date:
+                self.assertTrue((root / "date.called").exists(), "差し替えた date が使われていません")
             return result, intervals
 
     def test_independent_groups_overlap(self):

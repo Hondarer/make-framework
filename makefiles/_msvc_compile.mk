@@ -35,13 +35,17 @@ FIND_DIRTY_SRCS_SCRIPT := $(MAKEFW_HOME)/bin_internal/find_dirty_srcs.sh
 # 引数: $(1)=ソース リスト, $(2)=OBJDIR
 # ソース リストが空のときはスクリプトを起動しない (C のみ、C++ のみの末端で片方が空になる)。
 # OBJDIR がないときは .obj もないため、スクリプトを起動せずにすべてを対象にする。
-# ソース リストは引数にせず、$(file) でファイルに書いて渡す。MSYS は約 8,186 文字を超える
+# 通常の make では、ソース リストを引数にせず、$(file) でファイルに書いて渡す。MSYS は約 8,186 文字を超える
 # コマンドを切り詰めるため (_run_msvc_compile_body の説明を参照)、引数にすると失敗する。
 # スクリプトが失敗したときは、「変更なし」とみなさないように make を止める。
-# make -n では、別の名前のファイルに書き、読み終えたらスクリプトに削除させて、副作用を残さない。
-_makefw_dirty_list_file = $(1)/_find_dirty_srcs$(if $(_msvc_dry_run),.dry-run).list
-_find_dirty_srcs = $(if $(strip $(1)),$(if $(wildcard $(2)/.),$(call _makefw_run_find_dirty_srcs,$(1),$(2),$(call _makefw_dirty_list_file,$(2))),$(1)))
-_makefw_run_find_dirty_srcs = $(file >$(3),$(1))$(shell bash "$(FIND_DIRTY_SRCS_SCRIPT)" "$(3)" "$(2)" "$(WORKSPACE_DIR)" $(if $(_msvc_dry_run),remove-list))$(if $(filter 0,$(.SHELLSTATUS)),,$(error Failed to check changed sources: $(FIND_DIRTY_SRCS_SCRIPT) (exit status $(.SHELLSTATUS))))
+# 一覧のファイルは、変更のない make でも書く。スクリプトは毎回一覧を必要とし、前回と同じ内容かを
+# プロセスを起動せずに調べる $(file <) は、最低要件の GNU Make 4.0 にない。更新時刻は判定に使わない。
+# make -n では、ファイルを作って消すだけでも OBJDIR の更新時刻が変わるため、ファイルを使わない。
+# MSYS が切り詰める長さ (約 8,186 文字) に届かないように、引数で 20 本ずつに分けて渡す。
+_find_dirty_srcs = $(if $(strip $(1)),$(if $(wildcard $(2)/.),$(if $(_msvc_dry_run),$(call _makefw_dry_run_find_dirty_srcs,$(1),$(2)),$(call _makefw_run_find_dirty_srcs,$(1),$(2),$(2)/_find_dirty_srcs.list)),$(1)))
+_makefw_run_find_dirty_srcs = $(file >$(3),$(1))$(shell bash "$(FIND_DIRTY_SRCS_SCRIPT)" "$(2)" "$(WORKSPACE_DIR)" --list "$(3)")$(_makefw_check_find_dirty_status)
+_makefw_dry_run_find_dirty_srcs = $(if $(strip $(1)),$(shell bash "$(FIND_DIRTY_SRCS_SCRIPT)" "$(2)" "$(WORKSPACE_DIR)" -- $(patsubst %,'%',$(subst ','\'',$(wordlist 1,20,$(1)))))$(_makefw_check_find_dirty_status) $(call _makefw_dry_run_find_dirty_srcs,$(wordlist 21,$(words $(1)),$(1)),$(2)))
+_makefw_check_find_dirty_status = $(if $(filter 0,$(.SHELLSTATUS)),,$(error Failed to check changed sources: $(FIND_DIRTY_SRCS_SCRIPT) (exit status $(.SHELLSTATUS))))
 
 # MSVC コンパイル時の PDB 生成ルール
 # - static lib: OUTPUT_DIR 配下のターゲット名 PDB

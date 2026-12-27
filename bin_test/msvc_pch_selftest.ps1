@@ -54,7 +54,7 @@ try {
     Remove-Item -LiteralPath $pch.FullName
     $dirtyScript = Join-Path (Split-Path $script) 'find_dirty_srcs.sh'
     [IO.File]::WriteAllText("$root/dirty.list", "first.cc second.cc`r`n", $utf8)
-    $dirty = @(& (Get-Command bash).Source $dirtyScript 'dirty.list' 'obj/md' $root)
+    $dirty = @(& (Get-Command bash).Source $dirtyScript 'obj/md' $root '--list' 'dirty.list')
     if ($LASTEXITCODE -or $dirty.Count -ne 2) { throw 'missing PCH not detected by incremental build' }
     & $script -Flags $flags -ObjDir 'obj/md' -Sources 'first.cc second.cc' -WorkspaceDir $root
     if ($LASTEXITCODE -or -not (Test-Path $pch.FullName)) { throw 'missing PCH not regenerated' }

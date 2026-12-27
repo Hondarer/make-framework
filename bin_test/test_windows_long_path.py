@@ -169,7 +169,12 @@ class WindowsPathBudgetTest(unittest.TestCase):
         self.root = Path(temp.name)
 
     def add(self, directory, length, suffix):
-        """ワークスペースからの相対パスが length 文字になるファイルを作る。"""
+        """ワークスペースからの相対パスが length 文字になるファイルを作る。
+
+        一時ディレクトリのパスを加えた長さが 260 文字以上になると、Windows の長いパスの設定
+        (LongPathsEnabled) が無効な環境では作れない。length は 160 文字までにする。
+        """
+        self.assertLessEqual(length, 160)
         prefix = directory + "/"
         relative = prefix + "f" * (length - len(prefix) - len(suffix)) + suffix
         path = self.root / relative
@@ -200,11 +205,12 @@ class WindowsPathBudgetTest(unittest.TestCase):
         self.assertIn(f"159 文字 (通るルートの長さの上限: 99 文字): {over}", output)
 
     def test_root_length_argument(self):
-        self.add("app/sample/prod/libsrc", 200, ".cc")
+        # 98 + 1 + 160 = 259
+        self.add("app/sample/prod/libsrc", 160, ".cc")
         self.assertEqual(1, self.check()[0])
-        returncode, output = self.check("--root-length", "58")
+        returncode, output = self.check("--root-length", "98")
         self.assertEqual(0, returncode, output)
-        self.assertEqual(1, self.check("--root-length", "59")[0])
+        self.assertEqual(1, self.check("--root-length", "99")[0])
 
     def test_object_counts_windows_layout(self):
         # obj/ の配下は、Windows のランタイム別の階層 (mdd/) の 4 文字と、.o が .obj になる 2 文字を加える。
@@ -241,16 +247,16 @@ class WindowsPathBudgetTest(unittest.TestCase):
     def test_link_state_outside_obj_is_not_extended(self):
         # obj/ の配下にない *.link.mk は、対象のファイルではない。
         self.add("app/sample/prod/libsrc", 100, ".c")
-        self.add("app/sample/test/leafTest", 200, ".link.mk")
+        self.add("app/sample/test/leafTest", 160, ".link.mk")
         returncode, output = self.check()
         self.assertEqual(0, returncode, output)
         self.assertIn("相対パスの最大長: 100 文字", output)
 
     def test_unrelated_files_and_directories_are_ignored(self):
         self.add("app/sample/prod/libsrc", 100, ".c")
-        self.add("app/sample/docs", 200, ".md")
-        self.add(".git/modules/sample", 200, ".h")
-        self.add("node_modules/sample", 200, ".h")
+        self.add("app/sample/docs", 160, ".md")
+        self.add(".git/modules/sample", 160, ".h")
+        self.add("node_modules/sample", 160, ".h")
         returncode, output = self.check()
         self.assertEqual(0, returncode, output)
         self.assertIn("相対パスの最大長: 100 文字", output)

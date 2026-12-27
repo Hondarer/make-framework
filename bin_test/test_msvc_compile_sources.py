@@ -153,16 +153,18 @@ generate:
         (root / 'first.c').touch()
         failing = self.tools / 'failing-check.sh'
         failing.write_text('exit 3\n', encoding='utf-8')
-        result = self.run_make(root, f'FIND_DIRTY_SRCS_SCRIPT={failing.as_posix()}')
-        self.assertNotEqual(0, result.returncode, result.stdout[-2000:])
-        self.assertIn('failing-check.sh', result.stdout)
-        self.assertFalse((root / 'compiled').exists())
+        for option in ([], ['-n']):
+            with self.subTest(option=option):
+                result = self.run_make(root, *option, f'FIND_DIRTY_SRCS_SCRIPT={failing.as_posix()}')
+                self.assertNotEqual(0, result.returncode, result.stdout[-2000:])
+                self.assertIn('failing-check.sh', result.stdout)
+                self.assertFalse((root / 'compiled').exists())
 
     def test_check_script_fails_without_list(self):
         """一覧のファイルを読めないとき、スクリプトは 0 以外で終わる。"""
         script = pathlib.Path(__file__).resolve().parents[1] / 'bin_internal' / 'find_dirty_srcs.sh'
         result = subprocess.run(
-            ['bash', script.as_posix(), (self.tools / 'missing.list').as_posix(), 'obj', self.tools.as_posix()],
+            ['bash', script.as_posix(), 'obj', self.tools.as_posix(), '--list', (self.tools / 'missing.list').as_posix()],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding='utf-8', errors='replace')
         self.assertNotEqual(0, result.returncode)
         self.assertEqual('', result.stdout)
@@ -172,28 +174,46 @@ generate:
         script = pathlib.Path(__file__).resolve().parents[1] / 'bin_internal' / 'find_dirty_srcs.sh'
         sources = self.tools / 'crlf.list'
         sources.write_bytes(b'first.c second.c\r\n')
-        for option, remains in (([], True), (['remove-list'], False)):
-            result = subprocess.run(
-                ['bash', script.as_posix(), sources.as_posix(), 'obj', self.tools.as_posix(), *option],
-                cwd=self.tools, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            self.assertEqual(0, result.returncode, result.stderr)
-            self.assertEqual([b'first.c', b'second.c'], result.stdout.split(b'\n')[:-1])
-            self.assertEqual(remains, sources.exists())
+        result = subprocess.run(
+            ['bash', script.as_posix(), 'obj', self.tools.as_posix(), '--list', sources.as_posix()],
+            cwd=self.tools, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual([b'first.c', b'second.c'], result.stdout.split(b'\n')[:-1])
 
     def test_dry_run_after_build_shows_changes_without_side_effects(self):
-        """ビルドした後の make -n は、変えたソースを対象に含めて表示し、ファイルを残さない。"""
-        root = self.prepare('msvc compile dry run after build ', ['first.c', 'second.c'])
+        """ビルドした後の make -n は、変えたソースを対象に含めて表示し、ファイルもフォルダーも変えない。"""
+        root = self.prepare('msvc compile dry run after build ', ['first.c', 'second.c', '日本語.c'])
+        # 生成ソースの touch で、いつも対象になることを避ける。
+        makefile = (root / 'makefile').read_text(encoding='utf-8')
+        (root / 'makefile').write_text(makefile.replace('MAKEFW_BUILD_INPUT_PRE := generate\n', ''), encoding='utf-8')
         self.make(root)
+        (root / 'shell-lengths').unlink()
+
+        def snapshot():
+            return {path.relative_to(root).as_posix(): path.stat().st_mtime_ns for path in (root / 'obj', *(root / 'obj').rglob('*'))}
+
+        for changed in ((), ('first.c', '日本語.c')):
+            for name in changed:
+                (root / name).touch()
+            before = snapshot()
+            output = self.make(root, '-n')
+            self.assertEqual(bool(changed), '_msvc_compile_c_normal.srcs' in output, output)
+            self.assertEqual(before, snapshot())
+
+    def test_dry_run_checks_every_source_in_long_list(self):
+        """make -n も、長い一覧の最後まで調べ、シェルのコマンドを切り詰められない長さに保つ。"""
+        root = self.prepare('msvc compile dry run long list ')
+        makefile = (root / 'makefile').read_text(encoding='utf-8')
+        makefile = makefile.replace('MAKEFW_BUILD_INPUT_PRE := generate\n', '')
+        (root / 'makefile').write_text(makefile + '.PHONY: show_dirty\nshow_dirty:\n\t@echo dirty: $(SRCS_C_DIRTY)\n', encoding='utf-8')
         self.make(root)
-        (root / 'first.c').touch()
-        (root / 'compiled').unlink()
-        before = sorted(path.relative_to(root).as_posix() for path in root.rglob('*'))
-        times = {path: path.stat().st_mtime_ns for path in (root / 'obj').rglob('*') if path.is_file()}
-        output = self.make(root, '-n')
-        self.assertIn('_msvc_compile_c_normal.srcs', output)
-        after = sorted(path.relative_to(root).as_posix() for path in root.rglob('*'))
-        self.assertEqual(before, after)
-        self.assertEqual(times, {path: path.stat().st_mtime_ns for path in times})
+        (root / 'shell-lengths').unlink()
+        self.assertEqual('echo dirty: ', self.make(root, '-n', 'show_dirty').strip('\n'))
+        changed = [self.STATIC_SOURCES[0], self.STATIC_SOURCES[20], self.STATIC_SOURCES[-1]]
+        for name in changed:
+            (root / name).touch()
+        self.assertEqual('echo dirty: ' + ' '.join(changed), self.make(root, '-n', 'show_dirty').strip('\n'))
+        self.check_shell_lengths(root)
 
     def test_dry_run_has_no_side_effects(self):
         # 未作成の OBJDIR から make -n を実行しても止まらず、リスト ファイルもコンパイルも残さない。

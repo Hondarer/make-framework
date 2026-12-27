@@ -75,17 +75,15 @@ class BuildSignatureTest(unittest.TestCase):
     def test_shared_input_is_hashed_once(self):
         self.write("app/tested/appdeps.mk", "APP_DEPS := untested\n")
         self.write("Directory.Build.props", "<Project />\n")
-        real_hash = shutil.which("sha256sum")
-        self.assertIsNotNone(real_hash)
-        wrapper = self.write("tools/sha256sum", "#!/bin/bash\n"
-                             'printf "%s\\n" "$@" >> "$HASH_CALLS"\n'
-                             'exec "$REAL_HASH" "$@"\n')
-        wrapper.chmod(0o755)
+        # Git for Windows の bin/bash.exe は、起動のたびに /usr/bin などを PATH の先頭へ加える。
+        # PATH の先頭に置いた偽のコマンドは使われないため、BASH_ENV が読み込ませる関数で差し替える。
+        # see: https://www.gnu.org/software/bash/manual/html_node/Bash-Startup-Files.html
+        # sha256sum へ渡すパスの一覧 (xargs の標準入力) を記録し、処理はそのまま行う。
+        functions = self.write("functions.sh", 'xargs() { tee -a "$HASH_CALLS" | command xargs "$@"; }\n')
         calls = self.root / "hash-calls"
-        self.env.update(PATH=str(wrapper.parent) + os.pathsep + self.env["PATH"],
-                        HASH_CALLS=str(calls), REAL_HASH=real_hash)
+        self.env.update(BASH_ENV=functions.as_posix(), HASH_CALLS=calls.as_posix())
         before, entries = self.signature("tested", "build")
-        hashed = calls.read_text(encoding="utf-8").splitlines()
+        hashed = calls.read_text(encoding="utf-8").split("\0")
         self.assertEqual(1, sum(path.endswith("/Directory.Build.props") for path in hashed))
         self.assertIn("Directory.Build.props", entries)
         self.write("Directory.Build.props", "<Project><!-- changed --></Project>\n")

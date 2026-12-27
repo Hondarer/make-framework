@@ -1,24 +1,34 @@
 #!/bin/bash
 # 再コンパイルが必要なソースを抽出するスクリプト
-# 引数: $1=ソース リスト (スペース区切り) を書いたファイル, $2=OBJDIR, $3=WORKSPACE_DIR,
-#       $4=remove-list を指定すると、$1 のファイルを読んだ後に削除する
-# 終了コード: 0=判定できた, 1=ソース リストを読めない, またはファイルを削除できない
+# 引数: $1=OBJDIR, $2=WORKSPACE_DIR, 続けて次のどちらか
+#       --list <ソース リスト (スペース区切り) を書いたファイル>
+#       -- <ソース>...
+# 終了コード: 0=判定できた, 1=ソース リストを読めない, 2=引数の誤り
+# ファイルは作らず、変更しない (make -n でも呼ばれる)。
 #
 # Windows (MSYS) では外部コマンドの起動が 1 回数十 [ms] かかる。
 # ソースごとに basename / sed / grep / sort を起動すると、ソース数に比例して
 # 数秒単位の時間がかかるため、bash の組み込み機能だけで判定する。
 
-if ! SRCS=$(<"$1"); then
-    echo "ERROR: Cannot read the source list: $1" >&2
-    exit 1
-fi
-# Windows の make の $(file) は、改行を CRLF で書く。
-SRCS="${SRCS//$'\r'/}"
-if [[ "$4" == remove-list ]]; then
-    rm -f -- "$1" || exit 1
-fi
-OBJDIR="$2"
-WORKSPACE_DIR="$3"
+OBJDIR="$1"
+WORKSPACE_DIR="$2"
+case "$3" in
+    --list)
+        if ! SRCS=$(<"$4"); then
+            echo "ERROR: Cannot read the source list: $4" >&2
+            exit 1
+        fi
+        # Windows の make の $(file) は、改行を CRLF で書く。
+        SRCS="${SRCS//$'\r'/}"
+        ;;
+    --)
+        SRCS="${*:4}"
+        ;;
+    *)
+        echo "ERROR: Expected --list or -- but got: $3" >&2
+        exit 2
+        ;;
+esac
 
 # MSVC が生成する .d のパスは小文字化される一方 WORKSPACE_DIR は実際の表記のため、
 # 大文字小文字を無視して照合する。Windows の FS は case-insensitive なので

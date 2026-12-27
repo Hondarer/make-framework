@@ -95,9 +95,10 @@ class GitignoreListTest(unittest.TestCase):
         self.make(directory, *args)
         after = self.snapshot(directory)
         if os.name == "nt" and "-n" not in args:
-            # Windows のリンクのレシピは、変更がなくても引数の一覧のファイルを毎回書き出す (_link_objects.mk)。
+            # Windows では、変更がなくても、スクリプトやリンカーへ渡す一覧のファイルを毎回書き出す
+            # (_link_objects.mk の引数の一覧と、_msvc_compile.mk のソースの一覧)。更新時刻は判定に使われない。
             before, after = ({name: stamp for name, stamp in state.items()
-                              if ".link-" not in name and not name.endswith(".link.mk.output")}
+                              if ".link-" not in name and not name.endswith((".link.mk.output", "/_find_dirty_srcs.list"))}
                              for state in (before, after))
         self.assertEqual(after, before)
 
@@ -197,12 +198,21 @@ class GitignoreListTest(unittest.TestCase):
         self.source("two")
 
         # .gitignore を作る一時ファイルの作成を失敗させる。
-        tools = self.root / "failing tools"
-        self.write("failing tools/mktemp", "#!/bin/bash\nexit 1\n").chmod(0o755)
-        path = self.env["PATH"]
-        self.env["PATH"] = str(tools) + os.pathsep + path
+        # Git for Windows の bin/bash.exe は、起動のたびに /usr/bin などを PATH の先頭へ加えるため、
+        # PATH の先頭に偽の mktemp を置いても使われない。複製した makefile の中のコマンドを変える。
+        # makefile の更新を作り直しの契機にしないように、更新時刻は元に戻す。
+        rules = self.home / "makefiles/_gitignore.mk"
+        original = rules.read_bytes()
+        stamp = rules.stat()
+        self.assertEqual(original.count(b"$$(mktemp "), 1)
+
+        def replace_rules(content):
+            rules.write_bytes(content)
+            os.utime(rules, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+
+        replace_rules(original.replace(b"$$(mktemp ", b"$$(false "))
         result = self.run_make(directory)
-        self.env["PATH"] = path
+        replace_rules(original)
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertEqual(self.saved_list(directory).read_text(encoding="utf-8"), content)
 

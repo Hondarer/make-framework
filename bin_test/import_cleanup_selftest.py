@@ -245,10 +245,12 @@ def check_tracked_files(workspace):
     probe.copied("copied.c")
     probe.list(*names)
     probe.make("build")
-    tools = workspace.root / "tools"
-    write(tools / "git", '#!/bin/sh\n[ "$1 $2" = "ls-files -z" ] || exit 1\n' + "".join(f"printf '%s\\0' {name}\n" for name in names))
-    (tools / "git").chmod(0o755)
-    probe.env["PATH"] = str(tools) + os.pathsep + probe.env["PATH"]
+    # Git for Windows の bin/bash.exe は、起動のたびに /usr/bin などを PATH の先頭へ加える。
+    # PATH の先頭に置いた偽のコマンドは使われないため、BASH_ENV が読み込ませる関数で差し替える。
+    # see: https://www.gnu.org/software/bash/manual/html_node/Bash-Startup-Files.html
+    functions = workspace.root / "functions.sh"
+    write(functions, 'git() {\n[ "$1 $2" = "ls-files -z" ] || return 1\n' + "".join(f"printf '%s\\0' {name}\n" for name in names) + "}\n")
+    probe.env["BASH_ENV"] = functions.as_posix()
     probe.list()
     for goal in ("build", "build", "clean"):
         output = probe.make(goal)
