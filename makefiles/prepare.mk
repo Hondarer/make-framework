@@ -3,17 +3,16 @@
 # - __template.mk は prepare.mk を include するための最小ブートストラップのみを担う
 # - 本ファイルは共有初期化と設定読み込みを担う
 #
-# 1. プラットフォームの判定を行う
-# 2. testfw の配置パスを解決する
-# 3. ソース ファイルのエンコード指定から LANG を得る
-# 4. コンパイル コマンド関連を設定する
-# 5. 親階層から makefile の存在する階層までに存在する makepart.mk を
+# 1. Python の版を確かめる
+# 2. プラットフォームの判定を行う
+# 3. testfw の配置パスを解決する
+# 4. ソース ファイルのエンコード指定から LANG を得る
+# 5. コンパイル コマンド関連を設定する
+# 6. 親階層から makefile の存在する階層までに存在する makepart.mk を
 #    親階層から makefile の存在する階層に向かって順次 include する
 #    各 makepart.mk の直後に、同ディレクトリの makechild.mk が存在すれば include する
 #    (カレント ディレクトリの makechild.mk は子階層以降にのみ適用されるため除く)
-# 6. カレント ディレクトリの makelocal.mk を include する
-
-SHELL := /bin/bash
+# 7. カレント ディレクトリの makelocal.mk を include する
 
 WORKSPACE_DIR := $(strip $(WORKSPACE_DIR))
 ifeq ($(WORKSPACE_DIR),)
@@ -31,6 +30,11 @@ else
     $(error MAKEFW_HOME is invalid: $(MAKEFW_HOME))
 endif
 export MAKEFW_HOME
+
+# Python の版の確認。SHELL の既定値を見るため、SHELL への代入より前に置く。
+include $(call _makefw_escape_path,$(MAKEFW_HOME)/makefiles/_python_check.mk)
+
+SHELL := /bin/bash
 
 # Windows ネイティブ ツールの出力変換に使用する PowerShell 実装。
 # pwsh を使用する場合は make MAKEFW_POWERSHELL=pwsh のように指定する。

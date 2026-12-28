@@ -31,6 +31,30 @@ make -C app/example/prod CONFIG=Release
 make -C app/example/test CONFIG=Debug test
 ```
 
+## Python の版の確認
+
+ビルド、テスト、文書の発行には、Python 3.12 以降が必要です。スクリプトが `python3` と `python` の両方の名前を使うため、どちらの名前でも起動できる必要があります。
+
+`make` は、makefile を読み込むときに 2 つの名前の版を確かめます。条件を満たさない名前があれば、名前ごとに `ERROR:` の行を表示し、何も実行せずに終了コード 2 で止まります。`make clean` や `make -n` でも同じです。
+
+```text
+ERROR: Python 3.12 以降が必要です (python3 は 3.9.23 です)。
+ERROR: Python 3.12 以降が必要です (python を起動できません)。
+Oracle Linux 9 では、python3.12 か python3.14 を導入し、python3 と python で起動するようにしてください。
+```
+
+最後の行は、Windows では「Windows では、devbin-win の Python を導入してください。」になります。
+
+確認は、最初に起動した `make` で 1 回だけ行います。条件を満たすと環境変数 `MAKEFW_PYTHON_CHECKED` を `1` にして子の `make` に渡し、子の `make` は確認を省きます。
+
+次の場合は確かめません。
+
+- `MAKEFW_SYNC_EVAL` を定義して、設定だけを読み込む場合 ([ホスト環境プローブと同期評価](makeparts.md#ホスト環境プローブと同期評価-makefw_sync_eval))
+- Windows で、`make` のシェルが bash になっていない場合
+- `framework/testfw` と `framework/doxyfw` の直下で `make` を始め、makefw のディレクトリが見つからない場合
+
+確認の処理と必要な版の数値は、`makefiles/_python_check.mk` にあります。
+
 ## 構成ごとの用途
 
 Table: ビルド構成別の用途およびコンパイラ フラグ一覧
