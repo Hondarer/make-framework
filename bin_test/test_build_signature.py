@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""ビルド署名に makefw と testfw の入力が含まれることを、空白を含む一時ワークスペースで確認する。"""
+"""ビルド署名に app、makefw、testfw の入力が含まれることを、空白を含む一時ワークスペースで確認する。
+
+app の入力は Git の一覧から求めるため、ワークスペースを Git のリポジトリにする。
+"""
 
 import os
 from pathlib import Path
@@ -28,7 +31,8 @@ class BuildSignatureTest(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="makefw signature ")
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name).resolve() / "workspace space"
+        self.outside = Path(temp.name).resolve()
+        self.root = self.outside / "workspace space"
         for directory in ("makefiles", "bin_internal"):
             shutil.copytree(MAKEFW / directory, self.root / "framework/makefw" / directory)
         self.write(".workspaceRoot", "")
@@ -39,10 +43,19 @@ class BuildSignatureTest(unittest.TestCase):
         self.write("app/untested/prod/libsrc/untested.c", "int untested(void) { return 1; }\n")
         self.env = {
             key: value for key, value in os.environ.items()
-            if not key.startswith("MAKEFW_")
+            if not key.startswith(("MAKEFW_", "GIT_"))
             and key not in ("WORKSPACE_DIR", "CONFIG", "CFLAGS", "CXXFLAGS", "LDFLAGS", "DEFINES", "LIBS")
         }
         self.env["MAKEFW_ASSURED_ACTIVE"] = "0"
+        # 利用者の Git の設定 (無視するファイルの一覧など) に結果を左右されないようにする。
+        # see: https://git-scm.com/docs/git-config#ENVIRONMENT
+        self.env.update(GIT_CONFIG_GLOBAL=self.write("gitconfig", "[user]\n\tname = test\n\temail = test@example.invalid\n").as_posix(),
+                        GIT_CONFIG_NOSYSTEM="1")
+        self.write(".gitignore", "/gitconfig\nobj/\nlib/\n")
+        self.git("init", "-q")
+
+    def git(self, *arguments, cwd=None):
+        subprocess.run([shutil.which("git"), *arguments], cwd=cwd or self.root, env=self.env, check=True, timeout=60)
 
     def write(self, path, content):
         target = self.root / path
@@ -60,13 +73,17 @@ class BuildSignatureTest(unittest.TestCase):
         self.write("framework/testfw/include/testfw.h", "#define TESTFW 1\n")
         self.write("framework/testfw/gtest/TARGET_GTEST_VERSION", "1.0.0\n")
 
-    def signature(self, app, mode):
-        result = subprocess.run(
+    def run_signature(self, app, mode):
+        return subprocess.run(
             [BASH, str(self.root / "framework/makefw/bin_internal/resolve_app_deps.sh"),
              "--signature", (self.root / "app" / app).as_posix(), mode],
             env=self.env, capture_output=True, encoding="utf-8", timeout=60,
         )
+
+    def signature(self, app, mode):
+        result = self.run_signature(app, mode)
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
         lines = result.stdout.splitlines()
         signature = next(line for line in lines if line.startswith("BUILD_SIGNATURE="))
         entries = [line.split("\t")[0] for line in lines if "\t" in line]
@@ -89,6 +106,125 @@ class BuildSignatureTest(unittest.TestCase):
         self.write("Directory.Build.props", "<Project><!-- changed --></Project>\n")
         after, _ = self.signature("tested", "build")
         self.assertNotEqual(before, after)
+
+    def assert_changes_signature(self, app, change):
+        """change の実行で、build と test の署名が変わる。変更後の build の入力の一覧を返す。"""
+        before = [self.signature(app, mode)[0] for mode in ("build", "test")]
+        change()
+        after = [self.signature(app, mode) for mode in ("build", "test")]
+        for old, new in zip(before, after):
+            self.assertNotEqual(old, new[0])
+        return after[0][1]
+
+    def test_any_file_listed_by_git_changes_signature(self):
+        self.write("app/tested/appdeps.mk", "APP_DEPS := untested\n")
+        names = ("prod/libsrc/lexer.l", "prod/libsrc/parser.y", "prod/libsrc/exports.map", "prod/src/tool/app.ico",
+                 "prod/README.md", "prod/Makefile.txt", "prod/bin/run", "test/src/data/expected.bin",
+                 "prod/libsrc/名前 with space.dat")
+        for app in ("tested", "untested"):
+            for name in names:
+                with self.subTest(app=app, name=name):
+                    path = f"app/{app}/{name}"
+                    # 未追跡のファイルの追加と、中身の変化
+                    self.assertIn(path, self.assert_changes_signature("tested", lambda: self.write(path, "one\n")))
+                    self.assert_changes_signature("tested", lambda: self.write(path, "two\n"))
+        # 登録しても、中身が同じなら変わらない。
+        before, _ = self.signature("tested", "build")
+        self.git("add", ".")
+        self.assertEqual(before, self.signature("tested", "build")[0])
+        # 登録済みのファイルを、作業ツリーからだけ消す。
+        for name in names:
+            with self.subTest(deleted=name):
+                path = self.root / "app/untested" / name
+                self.assertNotIn(f"app/untested/{name}", self.assert_changes_signature("tested", path.unlink))
+
+    def test_files_outside_of_prod_and_test_do_not_change_signature(self):
+        before, _ = self.signature("tested", "test")
+        self.write("app/tested/docs/usage.md", "usage\n")
+        self.write("app/tested/README.md", "readme\n")
+        self.write("app/tested/prod/libsrc/obj/tested.o", "object\n")
+        self.assertEqual(before, self.signature("tested", "test")[0])
+
+    def test_ignored_build_input_changes_signature(self):
+        """Git が無視するファイルも、ビルドの入力の種類なら調べる。"""
+        self.write("app/tested/prod/include/.gitignore", "vendor.h\n")
+        path = "app/tested/prod/include/vendor.h"
+        self.assertIn(path, self.assert_changes_signature("tested", lambda: self.write(path, "#define ONE 1\n")))
+        self.assert_changes_signature("tested", lambda: self.write(path, "#define TWO 2\n"))
+
+    def test_missing_gitignore_changes_signature(self):
+        """.gitignore だけが消えると、引き込んだソースが無視されなくなったことを検出する。"""
+        self.write("app/tested/test/src/probe/tested.c", "int tested(void) { return 1; }\n")
+        gitignore = self.write("app/tested/test/src/probe/.gitignore", "/.gitignore\n/tested.c\n")
+        before, entries = self.signature("tested", "build")
+        self.assertIn("app/tested/test/src/probe/tested.c", entries)
+        self.assertNotIn("app/tested/test/src/probe/.gitignore", entries)
+        gitignore.unlink()
+        self.assertNotEqual(before, self.signature("tested", "build")[0])
+
+    def test_submodule(self):
+        """app がサブモジュールでも、その中のファイルを調べる。"""
+        source = self.outside / "module"
+        source.mkdir()
+        self.git("init", "-q", cwd=source)
+        for name in ("makefile", "prod/libsrc/exports.map"):
+            path = source / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("# first\n", encoding="utf-8", newline="\n")
+        self.git("add", ".", cwd=source)
+        self.git("commit", "-q", "-m", "first", cwd=source)
+        self.git("-c", "protocol.file.allow=always", "submodule", "--quiet", "add", source.as_posix(), "app/module")
+        self.write("app/tested/appdeps.mk", "APP_DEPS := module\n")
+        path = "app/module/prod/libsrc/exports.map"
+        for app in ("module", "tested"):
+            with self.subTest(app=app):
+                self.assertIn(path, self.assert_changes_signature(app, lambda: self.write(path, f"# {app}\n")))
+                other = f"app/module/prod/{app}.dat"
+                self.assertIn(other, self.assert_changes_signature(app, lambda: self.write(other, "new\n")))
+
+    def assert_git_unavailable(self):
+        for mode in ("build", "test"):
+            with self.subTest(mode=mode):
+                result = self.run_signature("tested", mode)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stderr, "Warning: Git cannot list the files of app/tested.\n")
+                self.assertNotIn("BUILD_SIGNATURE=", result.stdout)
+
+    def test_git_command_is_missing(self):
+        # PATH の先頭に置いた偽のコマンドは Git for Windows の bash では使われないため、関数で差し替える。
+        functions = self.write("functions.sh", "git() { return 127; }\n")
+        self.env["BASH_ENV"] = functions.as_posix()
+        self.assert_git_unavailable()
+
+    def test_outside_of_git_work_tree(self):
+        (self.root / ".git").rename(self.outside / "moved.git")
+        # 一時ディレクトリの上位にある Git の作業ツリーを探させない。
+        self.env["GIT_CEILING_DIRECTORIES"] = self.outside.as_posix()
+        self.assert_git_unavailable()
+
+    def test_owner_of_work_tree_is_different(self):
+        # Git 自身のテストが使う変数で、作業ツリーの所有者が違う場合の動作にする。
+        # see: https://github.com/git/git/blob/master/t/t0033-safe-directory.sh
+        self.env["GIT_TEST_ASSUME_DIFFERENT_OWNER"] = "1"
+        self.assert_git_unavailable()
+        config = self.write("gitconfig", "[safe]\n\tdirectory = *\n")
+        self.assertTrue(config.is_file())
+        self.signature("tested", "build")
+
+    def test_ignored_by_outer_work_tree(self):
+        (self.root / ".git").rename(self.outside / "moved.git")
+        self.git("init", "-q", cwd=self.outside)
+        self.signature("tested", "build")
+        (self.outside / ".gitignore").write_text("/workspace space/\n", encoding="utf-8", newline="\n")
+        self.assert_git_unavailable()
+
+    def test_dependency_without_git(self):
+        """依存先の app だけが Git の一覧にない場合も、前回と比べない。"""
+        self.write("app/tested/appdeps.mk", "APP_DEPS := untested\n")
+        self.write(".gitignore", "/gitconfig\n/app/untested/\n")
+        result = self.run_signature("tested", "build")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stderr, "Warning: Git cannot list the files of app/untested.\n")
 
     def test_namespace_lists_change_signature(self):
         for name in ("public_symbols.txt", "public_api_macros.txt"):

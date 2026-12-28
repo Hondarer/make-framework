@@ -13,7 +13,8 @@
 # Windows 専用 (mc.exe / rc.exe は Windows SDK のツール)。
 # Linux では SRCS_MC / SRCS_RC が空のため何も行わない。
 #
-# 前提: _collect_srcs.mk (SRCS_MC / SRCS_RC) と _flags.mk (OBJDIR / GENDIR) の後に include する。
+# 前提: _collect_srcs.mk (SRCS_MC / SRCS_RC)、_flags.mk (OBJDIR / GENDIR)、
+# _compile_conditions.mk (条件の記録と比較) の後に include する。
 
 ifdef PLATFORM_WINDOWS
 
@@ -39,6 +40,24 @@ ifneq ($(strip $(RES_OUTPUTS)),)
 # リンク入力に追加する (EXE: makesrc / DLL: makelibsrc が消費する)
 LINK_INPUTS += $(RES_OUTPUTS)
 
+# .rc を .res にする。.rc が読むヘッダーやアイコンの変化にも気付くように、毎回 rc.exe を実行する。
+# 結果は <名前>.new.res に書き、前回の .res と内容が違うときだけ置き換える。内容が同じなら .res の
+# 更新時刻が変わらないため、make は .res に依存するリンクを行わない。失敗したときは、前回の .res を残す。
+# rc.exe の表示はファイルに受け、中身があるときだけ整形する。make のたびに PowerShell を起動しないためである。
+# 引数: $(1)=インクルードの探索の指定
+define _makefw_compile_resource
+@echo "rc.exe $<"
+@res_new="$(@:.res=.new.res)"; res_log="$(@:.res=.rc.log)"; \
+MSYS_NO_PATHCONV=1 rc.exe /nologo $(RCFLAGS) $(1) /fo "$$res_new" $< > "$$res_log" 2>&1; \
+_rc=$$?; \
+if [ -s "$$res_log" ]; then \
+    cat "$$res_log" | $(MAKEFW_POWERSHELL_COMMAND) -File "$(MSVC_OUTPUT_FILTER_SCRIPT)" -InputEncoding Ansi || [ "$$_rc" != 0 ] || _rc=1; \
+fi; \
+rm -f "$$res_log"; \
+if [ "$$_rc" != 0 ]; then rm -f "$$res_new"; exit "$$_rc"; fi; \
+if cmp -s "$$res_new" "$@"; then rm -f "$$res_new"; else mv -f "$$res_new" "$@"; fi
+endef
+
 # .mc -> (mc.exe) ヘッダー / .rc / MSG00001.bin -> (rc.exe) .res
 # mc.exe の生成物 (ヘッダー / .rc / .bin) は GENDIR に置く。
 # rc.exe は生成 .rc が参照する .bin を /i $(GENDIR) で解決し、コンパイル結果 .res は OBJDIR に置く。
@@ -54,16 +73,36 @@ GEN_MC_H := $(addprefix $(GENDIR)/,$(SRCS_MC:.mc=.h))
 
 ifneq ($(strip $(GEN_MC_RC)),)
 
-$(GEN_MC_RC): $(GENDIR)/%.rc: %.mc | $(GENDIR)
-	@echo "mc.exe $(MCFLAGS) $<"
+# 生成したときの条件 (_compile_conditions.mk) を読み込む。
+# 記録はビルドの入力ではないため、MAKEFILE_LIST には残さない (_link_objects.mk と同じ)。
+_MAKEFW_GENERATED_MAKEFILE_LIST := $(MAKEFILE_LIST)
+include $(wildcard $(call _makefw_generated_records,$(notdir $(GEN_MC_RC))))
+MAKEFILE_LIST := $(_MAKEFW_GENERATED_MAKEFILE_LIST)
+
+# 条件に使う mc.exe のパス。Windows SDK の版を含むため、SDK の版の変化にも気付く。
+# 解析のたびにプロセスを起動しないよう、PATH の各ディレクトリを make の関数だけで調べる。
+# Windows のネイティブの make では、PATH の区切りは ; で、ディレクトリの区切りは \ である。
+_MAKEFW_PATH_ENTRIES := $(subst $(if $(findstring ;,$(PATH)),;,:),$(_makefw_space),$(call _makefw_encode_path,$(subst ",,$(subst \,/,$(PATH)))))
+_makefw_find_in_path = $(call _makefw_decode_path,$(firstword $(foreach dir,$(_MAKEFW_PATH_ENTRIES),$(call _makefw_encode_path,$(call _makefw_path_exists,$(call _makefw_decode_path,$(dir))/$(1))))))
+ifndef MAKEFW_MC_PATH
+MAKEFW_MC_PATH := $(call _makefw_find_in_path,mc.exe)
+endif
+
+# 生成の規則。.mc の更新のほか、mc.exe のパスと MCFLAGS の値が前回と違うときと、.rc か .h がないときに生成し直す。
+# 同じパスの mc.exe の置き換えには気付かない。
+# makesrc_c_cpp.mk と makelibsrc_c_cpp.mk が、.SECONDEXPANSION の宣言の後に規則にする (_flex_bison_compile.mk と同じ)。
+define _makefw_message_rules
+$(GEN_MC_RC): $(GENDIR)/%.rc: %.mc $$(call _makefw_generated_prerequisite,$$(@F),$$(call _makefw_generated_config,$$(MAKEFW_MC_PATH),$$(MCFLAGS)),$$@ $$(@:.rc=.h)) | $(GENDIR)
+	@$(call _makefw_generated_start,$(@F),$(call _makefw_generated_config,$(MAKEFW_MC_PATH),$(MCFLAGS)))echo "mc.exe $(MCFLAGS) $<"
 	@set -o pipefail; MSYS_NO_PATHCONV=1 mc.exe $(MCFLAGS) -h $(GENDIR) -r $(GENDIR) $< 2>&1 | $(MAKEFW_POWERSHELL_COMMAND) -File "$(MSVC_OUTPUT_FILTER_SCRIPT)" -InputEncoding Ansi
+	@touch -c "$(@:.rc=.h)" && $(call _makefw_generated_finish,$(@F))
+endef
 
 $(GEN_MC_H): $(GENDIR)/%.h: $(GENDIR)/%.rc
 	@test -f "$@"
 
-$(patsubst $(GENDIR)/%.rc,$(OBJDIR)/%.res,$(GEN_MC_RC)): $(OBJDIR)/%.res: $(GENDIR)/%.rc | $(OBJDIR)
-	@echo "rc.exe $<"
-	@set -o pipefail; MSYS_NO_PATHCONV=1 rc.exe /nologo $(RCFLAGS) /i $(GENDIR) /fo $@ $< 2>&1 | $(MAKEFW_POWERSHELL_COMMAND) -File "$(MSVC_OUTPUT_FILTER_SCRIPT)" -InputEncoding Ansi
+$(patsubst $(GENDIR)/%.rc,$(OBJDIR)/%.res,$(GEN_MC_RC)): $(OBJDIR)/%.res: $(GENDIR)/%.rc _makefw_always_run | $(OBJDIR)
+	$(call _makefw_compile_resource,/i $(GENDIR))
 
 .PHONY: _gen
 _gen: $(GEN_MC_RC) $(GEN_MC_H)
@@ -72,9 +111,13 @@ endif # GEN_MC_RC
 
 # 単体 .rc -> (rc.exe) .res
 # インクルード解決は OBJDIR、カレント ディレクトリ、INCDIR、SYSTEM_INCDIR を探索する。
-$(OBJDIR)/%.res: %.rc | $(OBJDIR)
-	@echo "rc.exe $<"
-	@set -o pipefail; MSYS_NO_PATHCONV=1 rc.exe /nologo $(RCFLAGS) /i $(OBJDIR) /i . $(addprefix /i ,$(INCDIR) $(SYSTEM_INCDIR)) /fo $@ $< 2>&1 | $(MAKEFW_POWERSHELL_COMMAND) -File "$(MSVC_OUTPUT_FILTER_SCRIPT)" -InputEncoding Ansi
+$(OBJDIR)/%.res: %.rc _makefw_always_run | $(OBJDIR)
+	$(call _makefw_compile_resource,/i $(OBJDIR) /i . $(addprefix /i ,$(INCDIR) $(SYSTEM_INCDIR)))
+
+# 静的ライブラリでは、.res は .res.obj の生成過程でだけ作られる中間ファイルと見なされ、make の終了時に
+# 削除される。前回の内容と比べるため、明示的に残す。
+# see: https://www.gnu.org/software/make/manual/html_node/Chained-Rules.html
+.SECONDARY: $(RES_OUTPUTS)
 
 # 同名 stem の .mc と .rc を同一ディレクトリに置かないこと (どちらも %.res を生成し衝突する)。
 

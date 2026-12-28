@@ -42,7 +42,7 @@ FIND_DIRTY_SRCS_SCRIPT := $(MAKEFW_HOME)/bin_internal/find_dirty_srcs.sh
 # プロセスを起動せずに調べる $(file <) は、最低要件の GNU Make 4.0 にない。更新時刻は判定に使わない。
 # make -n では、ファイルを作って消すだけでも OBJDIR の更新時刻が変わるため、ファイルを使わない。
 # MSYS が切り詰める長さ (約 8,186 文字) に届かないように、引数で 20 本ずつに分けて渡す。
-_find_dirty_srcs = $(if $(strip $(1)),$(if $(wildcard $(2)/.),$(if $(_msvc_dry_run),$(call _makefw_dry_run_find_dirty_srcs,$(1),$(2)),$(call _makefw_run_find_dirty_srcs,$(1),$(2),$(2)/_find_dirty_srcs.list)),$(1)))
+_find_dirty_srcs = $(if $(strip $(1)),$(if $(wildcard $(2)/.),$(if $(_makefw_dry_run),$(call _makefw_dry_run_find_dirty_srcs,$(1),$(2)),$(call _makefw_run_find_dirty_srcs,$(1),$(2),$(2)/_find_dirty_srcs.list)),$(1)))
 _makefw_run_find_dirty_srcs = $(file >$(3),$(1))$(shell bash "$(FIND_DIRTY_SRCS_SCRIPT)" "$(2)" "$(WORKSPACE_DIR)" --list "$(3)")$(_makefw_check_find_dirty_status)
 _makefw_dry_run_find_dirty_srcs = $(if $(strip $(1)),$(shell bash "$(FIND_DIRTY_SRCS_SCRIPT)" "$(2)" "$(WORKSPACE_DIR)" -- $(patsubst %,'%',$(subst ','\'',$(wordlist 1,20,$(1)))))$(_makefw_check_find_dirty_status) $(call _makefw_dry_run_find_dirty_srcs,$(wordlist 21,$(words $(1)),$(1)),$(2)))
 _makefw_check_find_dirty_status = $(if $(filter 0,$(.SHELLSTATUS)),,$(error Failed to check changed sources: $(FIND_DIRTY_SRCS_SCRIPT) (exit status $(.SHELLSTATUS))))
@@ -119,10 +119,9 @@ _run_msvc_compile = $(if $(strip $(4)),$(call _run_msvc_compile_body,$(1),$(2),$
 # see: https://sourceware.org/pipermail/cygwin/2014-May/215364.html
 # see: https://www.gnu.org/software/make/manual/html_node/File-Function.html
 # Write the source list with $(file) at recipe expansion time (after prerequisites) and read it in the shell.
-_msvc_dry_run = $(findstring n,$(filter-out --%,$(firstword $(MAKEFLAGS))))
 
 define _run_msvc_compile_body
-	@$(if $(_msvc_dry_run),,$(file >$(3)/$@.srcs,$(4))$(file >$(3)/$@.condition,$(6)))srcs=$$(tr -d '\r' < "$(3)/$@.srcs"); \
+	@$(if $(_makefw_dry_run),,$(file >$(3)/$@.srcs,$(4))$(file >$(3)/$@.condition,$(6)))srcs=$$(tr -d '\r' < "$(3)/$@.srcs"); \
 	if [ -n "$$srcs" ]; then \
 		max_sources="$(MAKEFW_MSVC_SOURCES_PER_BATCH)"; \
 		max_chars="$(MAKEFW_MSVC_BATCH_MAX_CHARS)"; \

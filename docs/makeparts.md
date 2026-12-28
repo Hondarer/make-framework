@@ -84,6 +84,8 @@ Table: makepart.mk の主な設定項目と記述例
 | `LIB_TYPE` | ライブラリ種別 | `LIB_TYPE = shared` (既定値は static、`both` で両方生成) |
 | `LDFLAGS += /NOENTRY` | Windows のリソース専用 DLL | `.mc` / `.rc` のリソースだけを含む DLL を生成します。`LIB_TYPE = shared` と併用します。 |
 | `LINK_INPUTS` | リンカーへ直接渡す追加入力 (EXE / DLL) | `LINK_INPUTS += path/to/prebuilt.res` |
+| `LINK_VERSION_SCRIPT` | Linux の共有ライブラリで公開するシンボルを決めるバージョン スクリプト | `LINK_VERSION_SCRIPT = exports.map` |
+| `LINK_DEF_FILE` | Windows の DLL で公開するシンボルを決めるモジュール定義ファイル (`.def`) | `LINK_DEF_FILE = exports.def` |
 | `LINK_TEST` | テスト フレームワーク リンク | `LINK_TEST = 1` |
 | `TEST_SRCS` | テスト対象ソース ファイル | `TEST_SRCS := $(MYAPP_DIR)/prod/.../add.c` |
 | `ADD_SRCS` | テスト対象の依存実装など、カバレッジ対象外の追加ソース ファイル | `ADD_SRCS := $(MYAPP_DIR)/prod/.../result.c` |
@@ -97,13 +99,33 @@ Table: makepart.mk の主な設定項目と記述例
 構成と入力が変わらなければ、不要な再リンクを行いません。  
 構成の状態は生成成功時だけ保存し、旧形式の状態は一度再生成して移行します。
 
+#### リンカーが読むファイル
+
+次の変数に書いたファイルは、中身の変化でもリンクし直します。リンカーへの指定は makefw が作ります。
+
+Table: リンカーが読むファイルの変数
+
+| 変数 | 対象 | リンカーへの指定 |
+| --- | --- | --- |
+| `LINK_VERSION_SCRIPT` | Linux の共有ライブラリ | `-Wl,--version-script=<パス>` |
+| `LINK_DEF_FILE` | Windows の DLL | `/DEF:<パス>` |
+| `WIN32_MANIFEST` | Windows の EXE | `/MANIFEST:EMBED /MANIFESTINPUT:"<パス>"` |
+
+- 対象ではない OS と成果物では、指定を無視します。`ifdef PLATFORM_LINUX` などで囲む必要はありません。`LIB_TYPE = both` では、共有ライブラリだけに使います。
+- 値は 1 つのファイルです。make を実行するディレクトリからの相対パスか、絶対パスで書きます。半角空白を含むパスは書けません。
+- ファイルがない場合は、make が `No rule to make target` のエラーで止まります。ファイルを生成する規則を `makepart.mk` に書くと、リンクの前に生成します。
+- 中身の変化は、ファイルの更新時刻で判断します。成果物より古い時刻のファイルに置き換えた場合は、リンクし直しません。
+
+`LDFLAGS` に `-Wl,--version-script=` や `/DEF:` を直接書いた場合は、ファイルの中身を変えてもリンクし直しません。専用の変数と両方に書かないでください。  
+`WIN32_MANIFEST` の値は、[マニフェストの指定](windows-utf8-console.md#マニフェストの指定) を参照してください。
+
 ### 外部ソースは配置後も元ソースの更新を追跡します
 
 `ADD_SRCS` と `TEST_SRCS` の外部ソースは、Windows ではコピー後も元ソースの更新を追跡します。  
 外部ソースと同名のローカル実体は、以前の引き込みが残したものとして扱います。Linux では、次のビルドでシンボリック リンクへ置き換えます。Windows では、配置の記録と一致しない実体を、次のビルドでコピーへ置き換えます。  
 inject やフィルターがある場合は、Linux でもコピーで引き込みます。  
 指定を同じ名前の別のファイルに変えた場合 (`a/other.c` から `b/other.c` など) も追跡します。Linux ではシンボリック リンクを張り直し、Windows ではコピーを作り直します。変更後のファイルの更新日時が古い場合も、コンパイルし直します。  
-`clean` 時に `.gitignore` へ反映する外部ソース名の収集では、参照先ディレクトリに到達できない指定を除外します。
+`clean` は、引き込んだファイルを削除します。参照先のディレクトリに到達できない指定は、削除の対象から除きます。
 
 ### 記述例
 
@@ -203,7 +225,9 @@ src/cmd/myapp/
 - メッセージ コンパイラのフラグは `MCFLAGS` (既定 `-U -cp utf-8`)、リソース コンパイラのフラグは `RCFLAGS`、`.res` から COFF オブジェクトへの変換コマンドは `CVTRES` (既定 `cvtres.exe`) で上書きできます。`-cp utf-8` は生成される `.h`/`.rc` の文字コードをビルド環境のシステム ロケールに依存させず UTF-8 (BOM 付き) に固定します。
 - 静的ライブラリのリソース対応は Windows の `.lib` のみです。Linux では `.rc` / `.mc` を無視するため、`.a` には含めません。
 - 同名 stem の `.mc` と `.rc` を同一ディレクトリに置かないでください (どちらも `<name>.res` を生成し衝突します)。
-- `.mc` / `.rc` はビルドのスキップ判定 (署名) の対象です。これらを変更すると次回ビルドで再コンパイル・再リンクが実行されます。
+- `rc.exe` は、末端のディレクトリの make のたびに実行します。`.rc` が読むヘッダーやアイコン、`RCFLAGS` の変化を、漏れなく反映するためです。できた内容が前回と違うときだけ `.res` を置き換え、リンクし直します。`rc.exe` が失敗した場合は、前回の `.res` を残し、make も失敗で終わります。
+- `make -n` は `rc.exe` を実行しないため、`.res` が変わるかどうかが分かりません。変化がなくても、リンクのコマンドを表示します。
+- `mc.exe` は、`.mc` の更新のほか、`mc.exe` のパスか `MCFLAGS` の値が前回と違うときに実行し直します。パスには Windows SDK の版が含まれるため、SDK の版の変化も反映します。同じパスの `mc.exe` を置き換えた場合は、`make clean` を実行してください。
 
 生成済みの `.res` など、makefw のコンパイル対象外のファイルを手動でリンカーへ渡したい場合は、`LINK_INPUTS` に直接追加します。
 
@@ -228,7 +252,9 @@ src/cmd/mytool/
 - `flex`/`bison` は Linux/Windows 共通の外部コマンドとして扱います。`.mc`/`.rc` (Windows SDK 専用ツール) と異なり、変換対象を `PLATFORM_*` で出し分けません。Windows で WinFlexBison を使う場合は、`BISON=win_bison` と `FLEX=win_flex` を指定します。
 - `.y` は `bison -d` で `$(GENDIR)/<stem>.tab.c` と `$(GENDIR)/<stem>.tab.h` を、`.l` は `flex` で `$(GENDIR)/<stem>.lex.c` を生成します。生成された C ソースはコンパイル対象に近い中間ファイルとして `GENDIR` (`gen/`) に置きます。コンパイル結果 (`.o`/`.obj`) は他の `.o`/`.obj` と同様に `OBJDIR` (`obj/`) に置きます。`GENDIR` は `OBJDIR` と異なり CRT (ランタイム ライブラリ) ごとのサブディレクトリを持たず、単一の `gen/` を共有します。
 - flex/bison のコマンドは `BISON` (既定 `bison`) / `FLEX` (既定 `flex`)、フラグは `BISONFLAGS` / `FLEXFLAGS` で上書きできます。Windows の `FLEXFLAGS` は、WinFlexBison の生成コードが MSVC で利用できるように `--wincompat` を既定値とします。
-- `.l`/`.y` はビルドのスキップ判定 (署名) の対象です。これらを変更すると次回ビルドで再変換・再コンパイル・再リンクが実行されます。
+- コマンド (`FLEX`、`BISON`) とフラグ (`FLEXFLAGS`、`BISONFLAGS`) の値を変えると、変わった出力だけを次のビルドで生成し直します。`gen/parser.tab.c: BISONFLAGS += -v` のように、出力 1 つだけに足したフラグも比べます。
+- 生成に失敗した場合と、生成したファイルがなくなった場合も、次のビルドで生成し直します。
+- 同じ名前のコマンドを新しい版に更新した場合は、変化を検出できません。`make clean` を実行してください。
 
 **GENDIR_EXTRA_C: flex/bison 以外の手段で `gen/` に C ソースを生成する場合**
 
@@ -796,17 +822,35 @@ python3 framework/makefw/bin_test/import_cleanup_selftest.py
 
 ### 引き込むソースの増減を .gitignore に反映します
 
-ビルド システムは、`TEST_SRCS` と `ADD_SRCS` で引き込むファイルの名前を、引き込み先のディレクトリの `.gitignore` に書きます (この差分は正当です)。  
-ビルドのたびに、make の解析時に前回書いた一覧と今回の一覧を比べ、次のいずれかに該当する場合だけ `.gitignore` を作り直します。
+ビルド システムは、`TEST_SRCS` と `ADD_SRCS` で引き込むファイルの名前を、引き込み先のディレクトリの `.gitignore` に書きます。  
+先頭に `.gitignore` 自身の名前を書くため、引き込んだファイルも `.gitignore` も `git status` に出ません。
 
-- 引き込むファイルの一覧が、前回と異なる。
-- 前回の一覧が保存されていない (初回のビルド、`make clean` の後など)。
-- `makepart.mk` などの、ビルドが読み込む makefile が更新された。
+```text
+/.gitignore
+/one.c
+/two.c
+```
+
+この `.gitignore` は、Git に登録しないでください。引き込みの増減を差分としてコミットする必要はなく、OS によって引き込むファイルが違っても差分は出ません。
+
+Table: .gitignore の扱い
+
+| 状況 | 動作 |
+| --- | --- |
+| 引き込むファイルの一覧が前回と違う | 作り直す |
+| `.gitignore` がない | 作り直す |
+| 一覧が前回と同じ | 書き換えない |
+| 引き込むファイルが 0 件になった | `/.gitignore` の行があれば削除する |
+| `make clean` | `/.gitignore` の行があれば削除する |
+| `/.gitignore` の行がなく (手書き)、引き込むファイルが 0 件 | 残す |
+| 手書きの `.gitignore` があるディレクトリで、引き込みを始めた | 上書きする |
+| `make -n` | 何も変えない |
 
 `$(wildcard ...)` で指定したソースの追加、削除、名前の変更も、makefile を変えずに次のビルドで反映されます。  
-どれにも該当しない場合と `make -n` では、`.gitignore` を書き換えません。
-
 前回の一覧は `obj/.gitignore_list.mk` に保存されます。Windows では、ビルド構成 (`obj/<CRT>`) の間で共有されます。
 
-引き込むファイルが 0 件の場合は、既存の `.gitignore` を削除または更新しません。  
-そのため、1 件以上から 0 件になった場合は、以前の `.gitignore` が残ります。
+手書きの `.gitignore` には、`/.gitignore` の行を書かないでください。この行があるファイルを、ビルド システムが作ったものと見なして削除するためです。  
+引き込むソースがあるディレクトリでほかのファイルも無視したい場合は、上位のディレクトリの `.gitignore` に書いてください。
+
+> [!NOTE]
+> `.gitignore` の登録を外すコミットを、ビルド済みの作業ツリーに取り込むと、Git が `.gitignore` を削除し、引き込んだファイルが `git status` に出ます。登録を外す前のコミットへ切り替えて戻った場合も同じです。次の make で `.gitignore` を作り直すまで、`git add -A` を実行しないでください。

@@ -195,13 +195,35 @@ INFO: Skipping build (dependencies are unchanged and clean)
 
 署名には次が含まれます。
 
-- app 直下の `makefile` / `makepart.mk` / `makelocal.mk` / `appdeps.mk`
-- 依存閉包に含まれる各 app の `prod/` 配下のソース、ヘッダー、make ファイル
-- `test/` 配下 (`app/<name>.assured.stamp` の省略が有効な対象 app では `test/libsrc` のモックだけ)
+- 依存閉包に含まれる各 app の、直下の `makefile` / `makepart.mk` / `makelocal.mk` / `appdeps.mk`
+- 依存閉包に含まれる各 app の、`prod/` 配下と `test/` 配下のファイル (後述。`app/<name>.assured.stamp` の省略が有効な対象 app では、`test/` のうち `test/libsrc` のモックだけ)
 - ワークスペース直下の `Directory.Build.props` / `Directory.Build.targets`
 - makefw の入力 (後述)
 - `test/` を持つ app では、testfw の入力 (後述)
 - `CONFIG` / `MSVC_CRT` / `TARGET_ARCH` / `CFLAGS` / `CXXFLAGS` / `LDFLAGS` / `DEFINES` / `LIBS` / `MAKEFW_GCC_DEBUG_COMPRESSION` の値
+
+`prod/` 配下と `test/` 配下では、次の 2 種類のファイルの内容を含めます。
+
+- Git が無視しない、すべてのファイル。未追跡のファイルも含みます。拡張子では絞り込まないため、`.l`、`.y`、`exports.map`、アイコンなどの変更も反映されます。
+- Git が無視するファイルのうち、ソース、ヘッダー、make ファイルなど、ビルドの入力の種類のもの。取り込んだ外来 OSS のヘッダーなど、Git が無視する生成物もビルドの入力になるためです。
+
+ファイルが 2 種類のどちらに当たるかも、署名に含めます。ビルドが作る `.gitignore` だけを消した場合も、サブディレクトリへ進んで作り直すためです。
+
+`README.md` などの文書だけを変えた場合もサブディレクトリへ進みますが、C/C++ のファイルは作り直しません。.NET のプロジェクトでは、[dotnet build の起動の時間](#net-のビルド) がかかります。
+
+Git がファイルの一覧を返さない場合は、署名を計算せず、毎回サブディレクトリへ進みます。ビルドとテストの結果は変わりません。該当するのは、次の場合です。
+
+- Git のコマンドがない。
+- ワークスペースが Git の作業ツリーではない。
+- 作業ツリーの所有者が異なるため、Git が実行を拒む。Git の `safe.directory` に作業ツリーを登録すると、署名を計算できます。サブモジュールの app は、サブモジュールのディレクトリも登録します。
+- 別の Git の作業ツリーの、無視される場所にワークスペースがある。
+
+この場合は、次の警告を表示します。`make test` では、2 行目が `Warning: failed to calculate test signature. Running test without skip.` になります。
+
+```text
+Warning: Git cannot list the files of app/sample.
+Warning: failed to calculate build signature. Running build without skip.
+```
 
 makefw のテンプレートとスクリプトは、テストの有無にかかわらず、すべての app のビルドの入力です。  
 すべての app の `make` と `make test` の署名に、`framework/makefw` の次の入力を含めます。  
@@ -237,7 +259,23 @@ testfw がワークスペースの外にある場合や、存在しない場合�
 
 `packages/README.md` や `patches/README.md` のような運用手順の文書は対象に含めません。  
 `bin_internal/extract_package.py` と `framework/makefw/bin_internal/apply_patches.py` はいずれも README.md を参照せず、実際の展開・パッチ適用に使うのはファイル名を正規表現やファイル名昇順で選んだアーカイブ本体・パッチ本体だけだからです。  
-署名は「ビルド入力かどうか」を基準に含めるため、文書だけを変更しても再ビルドは実行されません。
+これらの文書だけを変更しても、サブディレクトリへは進みません。
+
+## .NET のビルド
+
+`.csproj` があるディレクトリの make は、毎回 `dotnet build` を実行します。作り直すかどうかは MSBuild が判断し、変化がなければ DLL を書き換えません。  
+`CONFIG` の切り替え、参照する DLL の更新、`.cs` の削除も、次の make で DLL に反映されます。
+
+```text
+dotnet build -m:4 -c RelWithDebInfo -o ../../lib
+```
+
+変化がない場合も、この 1 行を表示し、1 プロジェクトにつき 2 秒ほどかかります。app 直下の make は、ビルド署名が前回と一致すればプロジェクトのディレクトリへ進まないため、この時間はかかりません。
+
+.NET SDK やパッケージだけを更新した場合は、app 直下の make は変化を検出しません。プロジェクトのディレクトリで make するか、`make clean` を実行してください。
+
+ビルドの警告は、成果物と同じディレクトリの `.warn` ファイルに記録します。MSBuild はコンパイルをしないビルドでは警告を出さないため、コンパイルをせずに成功した場合は、前回の記録を残します。警告を直してビルドすると、記録を削除します。  
+`CONFIG` を元に戻し、前回の DLL が `obj/` に残っている場合もコンパイルをしないため、直前の構成の警告の記録が残ります。
 
 ## 生成ソースだけを作る (make gen)
 

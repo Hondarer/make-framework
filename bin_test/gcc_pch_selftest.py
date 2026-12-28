@@ -992,6 +992,9 @@ def check_probe_ignored_and_excluded(root: Path) -> None:
     src_dir = ws / "app/sample/prod/libsrc"
     src_dir.mkdir(parents=True, exist_ok=True)
     (src_dir / "sample.c").write_text("int sample_fn(void) { return 1; }\n", encoding="utf-8")
+    # 署名は app の Git の一覧を使う。obj/ は、このリポジトリと同じく Git が無視する。
+    (ws / ".gitignore").write_text("obj/\n", encoding="utf-8")
+    run(["git", "init", "-q", str(ws)])
 
     env = {
         key: value for key, value in os.environ.items()

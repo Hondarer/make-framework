@@ -134,7 +134,9 @@ CodeBlock: カスタム マニフェストを指定する場合
 
 `makepart.mk` を配置するディレクトリ配下のすべての EXE に継承されます。Linux 環境では、Windows 専用のリンク オプションは追加されません。
 
-Windows ビルド時に `_flags.mk` が LDFLAGS を次のように拡張します。
+マニフェスト ファイルの中身か `WIN32_MANIFEST` の値を変えると、次のビルドで EXE をリンクし直します。指定したファイルがない場合は、make がエラーで止まります。
+
+Windows の EXE のリンクでは、`LDFLAGS` とは別に、マニフェストの指定をリンカーに渡します。
 
 ```text
 link.exe /NOLOGO /SUBSYSTEM:CONSOLE /MANIFEST:EMBED /MANIFESTINPUT:C:\...\standard.manifest ...

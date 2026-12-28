@@ -35,8 +35,8 @@ def recipe_block(path, rule_line, last_line):
     raise AssertionError(f"レシピの終わりが見つかりません: {rule_line}")
 
 
-EXE_RULE = "$(OUTPUT_DIR)/$(TARGET): $(MAKEFW_ARTIFACT_DEPS) $(MAKEFW_ARTIFACT_MSVC_COMPILE) $(LINK_INPUTS) $(LIBSFILES) | $(OUTPUT_DIR) $(OBJDIR)"
-DLL_RULE = "$(OUTPUT_DIR)/$(TARGET): $(MAKEFW_ARTIFACT_DEPS) $(MAKEFW_ARTIFACT_MSVC_COMPILE) $(STATIC_LIBS) $(LINK_INPUTS) | $(OUTPUT_DIR) $(OBJDIR)"
+EXE_RULE = "$(OUTPUT_DIR)/$(TARGET): $(MAKEFW_ARTIFACT_DEPS) $(MAKEFW_ARTIFACT_MSVC_COMPILE) $(LINK_INPUTS) $(LIBSFILES) $(call _makefw_escape_path,$(_WIN32_MANIFEST_INPUT)) | $(OUTPUT_DIR) $(OBJDIR)"
+DLL_RULE = "$(OUTPUT_DIR)/$(TARGET): $(MAKEFW_ARTIFACT_DEPS) $(MAKEFW_ARTIFACT_MSVC_COMPILE) $(STATIC_LIBS) $(LINK_INPUTS) $(_MAKEFW_SHARED_LINK_FILE) | $(OUTPUT_DIR) $(OBJDIR)"
 
 
 @unittest.skipIf(os.name == "nt", "[Linux] 記録用の sh と link.exe を /bin/bash と Python で置き換えるため")

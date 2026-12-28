@@ -121,8 +121,16 @@ _makefw_normalize_encoded_path = $(call _makefw_path_without_space,$(if $(and $(
 # $(3): 空でなければビルドのパスとして扱う (省略可)
 _makefw_normalize_path = $(call _makefw_decode_path,$(call _makefw_normalize_encoded_path,$(call _makefw_encode_path,$(call _makefw_unescape_path,$(strip $(1)))),$(2),$(3)))
 
+# make が試し実行 (-n) で動いているときだけ、空でない値を返す。file 関数で書くかどうかの判定などに使う。
+# MAKEFLAGS の先頭の語は、1 文字のオプションがあるときだけ - で始まらない。
+# - で始まる語を除き、-Oline や -Iinclude などの値に含まれる n を、-n と区別する。
+# see: https://www.gnu.org/software/make/manual/html_node/Options_002fRecursion.html
+# see: https://www.gnu.org/software/make/manual/html_node/Testing-Flags.html
+_makefw_dry_run = $(findstring n,$(filter-out -%,$(firstword $(MAKEFLAGS))))
+
 # 値を変数の定義としてファイルに保存し、次の make で読み直して比べるための符号化。
-# リンクの構成 (_link_objects.mk) と、.gitignore に書いた一覧 (_gitignore.mk) の保存に使う。
+# リンクの構成 (_link_objects.mk)、コンパイルと生成の条件 (_compile_conditions.mk)、
+# .gitignore に書いた一覧 (_gitignore.mk) の保存に使う。
 # % を先に保護し、Make の再読取で意味が変わらない表現へ変換する。
 # strip/sort は引数内の空白やリンク順を変えるため使用しない。
 _makefw_link_empty :=

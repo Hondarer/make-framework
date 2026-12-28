@@ -61,6 +61,18 @@ class GenGoalTest(unittest.TestCase):
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(MAKEFW / "makefiles" / name, destination)
 
+    def copy_generation_fragments(self, name):
+        """生成の規則と、その前提の定義を複製する。"""
+        for fragment in ("_path_functions.mk", "_compile_conditions.mk", name):
+            self.copy_fragment(fragment)
+
+    def generation_rules(self, name, rules):
+        """makesrc_c_cpp.mk と同じ順で断片を読み込み、宣言の後に規則を作る。"""
+        return (
+            f"include _path_functions.mk\ninclude _compile_conditions.mk\ninclude {name}\n"
+            f".SECONDEXPANSION:\n$(eval $(value {rules}))\n"
+        )
+
     def generation_makefile(self):
         platform = "WINDOWS" if sys.platform == "win32" else "LINUX"
         return (
@@ -83,12 +95,12 @@ class GenGoalTest(unittest.TestCase):
         self.require_tools("make", BASH, bison, flex)
         self.write("parser.y", "%%\ninput: /* 空 */ ;\n%%\n")
         self.write("lexer.l", "%%\n. ;\n\\n ;\n%%\n")
-        self.copy_fragment("_flex_bison_compile.mk")
+        self.copy_generation_fragments("_flex_bison_compile.mk")
         self.write(
             "makefile", self.generation_makefile()
             + f"BISON := {bison}\nFLEX := {flex}\n"
             + "SRCS_Y := parser.y\nSRCS_L := lexer.l\n"
-            + "include _flex_bison_compile.mk\n",
+            + self.generation_rules("_flex_bison_compile.mk", "_makefw_flex_bison_rules"),
         )
         self.make(".", "_gen")
         for name in ("parser.tab.c", "parser.tab.h", "lexer.lex.c"):
@@ -104,7 +116,7 @@ class GenGoalTest(unittest.TestCase):
             "MessageIdTypedef=DWORD\nLanguageNames=(English=0x409:MSG00409)\n"
             "MessageId=1\nSymbolicName=MSG_HELLO\nLanguage=English\nHello.\n.\n",
         )
-        self.copy_fragment("_resource_compile.mk")
+        self.copy_generation_fragments("_resource_compile.mk")
         # prepare.mk と同じコマンド構成で、出力フィルターを指定する。
         filter_script = (MAKEFW / "bin_internal/msvc_output_filter.ps1").as_posix()
         self.write(
@@ -113,7 +125,7 @@ class GenGoalTest(unittest.TestCase):
             + f"MAKEFW_POWERSHELL := {powershell}\n"
             + "MAKEFW_POWERSHELL_COMMAND := $(MAKEFW_POWERSHELL) -NoProfile -ExecutionPolicy Bypass\n"
             + f"MSVC_OUTPUT_FILTER_SCRIPT := {filter_script}\n"
-            + "include _resource_compile.mk\n",
+            + self.generation_rules("_resource_compile.mk", "_makefw_message_rules"),
         )
         self.make(".", "_gen")
         for name in ("messages.rc", "messages.h"):

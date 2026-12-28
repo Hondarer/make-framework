@@ -536,6 +536,7 @@ emit_signature() {
     local app
     local tmp_entries
     local tmp_paths
+    local tmp_git_paths
     local rel
     local hash
     local digest
@@ -576,9 +577,13 @@ emit_signature() {
     fi
     tmp_entries=$(mktemp)
     tmp_paths=$(mktemp)
+    tmp_git_paths=$(mktemp)
 
     while IFS= read -r app; do
-        collect_signature_files "$app" "$mode" "$root_app" "$assured"
+        if ! collect_signature_files "$app" "$mode" "$root_app" "$assured"; then
+            rm -f "$tmp_entries" "$tmp_paths" "$tmp_git_paths"
+            return 1
+        fi
     done < <(collect_app_closure "$root_app")
 
     collect_makefw_signature_files
@@ -589,19 +594,28 @@ emit_signature() {
     # 収集した全ファイルを 1 回の sha256sum 起動で一括ハッシュする
     # (xargs が引数長制限に応じて自動分割する)。
     # sha256sum 出力 "<64桁hash>  <abspath>" を "<rel>\t<hash>" 形式へ変換する。
-    if [[ -s "$tmp_paths" ]]; then
-        LC_ALL=C sort -zu "$tmp_paths" | xargs -0 sha256sum \
-            | awk -v ws="$WORKSPACE_DIR/" '
-                {
-                    hash = substr($0, 1, 64)
-                    path = substr($0, 67)
-                    if (substr(path, 1, length(ws)) == ws) {
-                        path = substr(path, length(ws) + 1)
-                    }
-                    print path "\t" hash
-                }' >> "$tmp_entries"
-    fi
-    rm -f "$tmp_paths"
+    # Git の一覧にあるファイルの行には、末尾に印 (git) を加える。内容が同じでも、Git が無視する
+    # ファイルかどうかが変わると、行が変わる。makefw が作る .gitignore だけが消えた作業ツリーで、
+    # 引き込んだソースが無視されなくなったことを検出し、下のディレクトリの make で作り直すため。
+    LC_ALL=C sort -zu "$tmp_paths" "$tmp_git_paths" | xargs -0 sha256sum \
+        | GIT_PATHS="$tmp_git_paths" awk -v ws="$WORKSPACE_DIR/" '
+            BEGIN {
+                list = ENVIRON["GIT_PATHS"]
+                RS = "\0"
+                while ((getline path < list) > 0) listed[path] = 1
+                close(list)
+                RS = "\n"
+            }
+            {
+                hash = substr($0, 1, 64)
+                path = substr($0, 67)
+                mark = (path in listed) ? "\tgit" : ""
+                if (substr(path, 1, length(ws)) == ws) {
+                    path = substr(path, length(ws) + 1)
+                }
+                print path "\t" hash mark
+            }' >> "$tmp_entries"
+    rm -f "$tmp_paths" "$tmp_git_paths"
 
     {
         printf 'MODE\t%s\n' "$mode"
@@ -851,6 +865,49 @@ collect_tree_signature_files() {
     ' >> "$tmp_paths"
 }
 
+# app の Git の一覧にあるファイル (Git が無視しないファイル。未追跡も含む) を署名へ加える。
+# 拡張子やディレクトリでは絞り込まない。.l、exports.map、アイコンのように、ビルドの入力の種類を
+# すべて並べることはできないためである。
+# app のディレクトリで実行する。親のリポジトリから調べると、サブモジュールの中のファイルが出ない。
+# 登録済みで作業ツリーにないファイル、リンク先のないリンク、サブモジュールのディレクトリは除く。
+# シンボリック リンクは、リンク先の内容を比べる。
+# Git が使えない場合は失敗を返し、app 直下の make は前回と比べずに下のディレクトリへ進む。
+# 別の Git の作業ツリーの、無視される場所に展開された app では、Git は成功して空の一覧を返す。
+# app の makefile が一覧にあることを確かめて、この場合も失敗にする。
+# 引数: $1=app の名前、$2=app のディレクトリ、以降=調べる範囲
+# see: https://git-scm.com/docs/git-ls-files
+collect_git_signature_files() {
+    local app="$1"
+    local app_path="$2"
+    local list
+    local rel
+    local has_makefile=0
+    shift 2
+
+    list=$(mktemp)
+    if git -C "$app_path" ls-files -z --cached --others --exclude-standard -- "$@" > "$list" 2>/dev/null; then
+        # read は通常のファイルからまとめて読む。パイプから読むと 1 文字ずつの読み取りになり、遅い。
+        while IFS= read -r -d '' rel; do
+            if [[ "$rel" == "makefile" ]]; then
+                has_makefile=1
+            fi
+            if [[ -f "$app_path/$rel" ]]; then
+                printf '%s\0' "$app_path/$rel"
+            fi
+        done < "$list" >> "$tmp_git_paths"
+    fi
+    rm -f "$list"
+
+    if [[ "$has_makefile" -eq 0 ]]; then
+        echo "Warning: Git cannot list the files of app/${app}." >&2
+        return 1
+    fi
+}
+
+# 署名には、次の 2 種類のファイルを加える。
+#   1. Git が無視しない、すべてのファイル (collect_git_signature_files)。
+#   2. ビルドの入力の種類のファイル。Git が無視するものも含める (collect_tree_signature_files など)。
+#      取り込んだ外来 OSS のヘッダーのように、Git が無視する生成物もビルドの入力になるためである。
 collect_signature_files() {
     local app="$1"
     local mode="$2"
@@ -858,6 +915,14 @@ collect_signature_files() {
     local assured="${4:-0}"
     local app_path="$APP_ROOT_DIR/$app"
     local extra
+    local -a git_scope=(makefile prod)
+
+    if [[ "$app" == "$root_app" && "$assured" == "1" ]]; then
+        git_scope+=(test/libsrc)
+    else
+        git_scope+=(test)
+    fi
+    collect_git_signature_files "$app" "$app_path" "${git_scope[@]}" || return 1
 
     add_signature_file "$app_path/makefile"
     add_signature_file "$app_path/makepart.mk"
@@ -1151,7 +1216,8 @@ run_assured_selftest() {
     mkdir -p "$ws/app/sample" "$ws/app/plain"
     git init -q -b main "$ws/app/sample"
     printf 'int a(void) { return 1; }\n' > "$ws/app/sample/a.c"
-    git -C "$ws/app/sample" add a.c
+    printf 'all:\n' > "$ws/app/sample/makefile"
+    git -C "$ws/app/sample" add a.c makefile
     _assured_selftest_commit "$ws/app/sample" init
     hash=$(git -C "$ws/app/sample" rev-parse HEAD)
     git -C "$ws" update-index --add --cacheinfo "160000,${hash},app/sample"

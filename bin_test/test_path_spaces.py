@@ -167,7 +167,7 @@ LIB_TYPE := static
         self.write("framework/fixture/prod/makepart.mk", """LIB_TYPE := shared
 OUTPUT_DIR := $(WORKSPACE_DIR)/framework/fixture/prod/lib
 """)
-        self.write(leaf + "/makepart.mk", 'LDFLAGS += -Wl,--version-script="$(CURDIR)/exports.map"\n')
+        self.write(leaf + "/makepart.mk", "LINK_VERSION_SCRIPT = exports.map\n")
         self.write(leaf + "/exports.map", "EXAMPLE_1 { global: example; local: *; };\n")
         self.write(leaf + "/example.c", '__attribute__((visibility("default"))) int example(void) { return 7; }\n')
         self.make(leaf, "build")

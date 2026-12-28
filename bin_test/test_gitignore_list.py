@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""引き込むソースの増減で .gitignore を作り直すことを、実際の C/C++ テンプレートで確認する。
+"""引き込むソースの .gitignore を作り、更新し、削除することを、実際の C/C++ テンプレートで確認する。
 
 makefile を変えずに、ワイルドカードで引き込むソースだけを増減させる。
 """
@@ -22,6 +22,8 @@ BASH = shutil.which("bash") or "bash"
 EXTERNAL = "app/sample/shared"
 # 実行体 (makesrc_c_cpp.mk) とライブラリ (makelibsrc_c_cpp.mk) の両方で、同じ動作を確かめる。
 LEAVES = ("app/sample/prod/src/probe", "app/sample/prod/libsrc/probe")
+# makefw が作った .gitignore を見分ける行。先頭に書かれる。
+SELF = "/.gitignore"
 
 
 class GitignoreListTest(unittest.TestCase):
@@ -78,7 +80,7 @@ class GitignoreListTest(unittest.TestCase):
         return (self.root / directory / ".gitignore").read_text(encoding="utf-8").splitlines()
 
     def expected(self):
-        return sorted("/" + path.name for path in (self.root / EXTERNAL).glob("*.c"))
+        return [SELF] + sorted("/" + path.name for path in (self.root / EXTERNAL).glob("*.c"))
 
     def saved_list(self, directory):
         path = self.root / directory / "obj/.gitignore_list.mk"
@@ -115,7 +117,7 @@ class GitignoreListTest(unittest.TestCase):
                 self.source("one")
                 self.source("two")
                 self.make(directory)
-                self.assertEqual(self.ignored(directory), ["/one.c", "/two.c"])
+                self.assertEqual(self.ignored(directory), [SELF, "/one.c", "/two.c"])
                 self.assert_unchanged(directory)
 
                 changes = (
@@ -132,7 +134,7 @@ class GitignoreListTest(unittest.TestCase):
                         self.assertEqual(self.ignored(directory), self.expected())
                         self.assert_unchanged(directory)
                         self.assert_unchanged(directory, "-n")
-                self.assertEqual(self.ignored(directory), ["/renamed.c", "/three.c"])
+                self.assertEqual(self.ignored(directory), [SELF, "/renamed.c", "/three.c"])
 
     def test_dry_run_before_first_build_creates_nothing(self):
         directory = LEAVES[0]
@@ -140,33 +142,69 @@ class GitignoreListTest(unittest.TestCase):
         self.source("one")
         self.assert_unchanged(directory, "-n")
 
-    def test_missing_saved_list_and_makefile_update(self):
+    def test_missing_gitignore_or_saved_list_is_rewritten(self):
+        for directory in LEAVES:
+            with self.subTest(directory=directory):
+                self.leaf(directory)
+                self.source("one")
+                self.make(directory)
+                saved = self.saved_list(directory)
+                content = saved.read_text(encoding="utf-8")
+
+                # 手で消した .gitignore は、一覧が前回と同じでも作り直す。
+                (self.root / directory / ".gitignore").unlink()
+                self.assert_unchanged(directory, "-n")
+                self.make(directory)
+                self.assertEqual(self.ignored(directory), [SELF, "/one.c"])
+                self.assert_unchanged(directory)
+
+                # 一覧を保存していない obj と、書き方の版が違う一覧からは、1 回だけ作り直す。
+                for old in (None, "_MAKEFW_GITIGNORE_SAVED := one.c\n"):
+                    with self.subTest(saved=old):
+                        if old is None:
+                            saved.unlink()
+                        else:
+                            saved.write_text(old, encoding="utf-8", newline="\n")
+                        self.write(directory + "/.gitignore", "/one.c\n")
+                        self.make(directory)
+                        self.assertEqual(self.ignored(directory), [SELF, "/one.c"])
+                        self.assertEqual(saved.read_text(encoding="utf-8"), content)
+                        self.assert_unchanged(directory)
+
+    def test_makefile_update_keeps_gitignore(self):
+        # makefile を更新しても、一覧が同じなら書き換えない。
         directory = LEAVES[0]
         self.leaf(directory)
         self.source("one")
         self.make(directory)
-        saved = self.saved_list(directory)
-        content = saved.read_text(encoding="utf-8")
-
-        # 一覧を保存していない以前の obj からは、1 回だけ作り直す。
-        saved.unlink()
-        self.write(directory + "/.gitignore", "/stale.c\n")
-        self.make(directory)
-        self.assertEqual(self.ignored(directory), ["/one.c"])
-        self.assertEqual(saved.read_text(encoding="utf-8"), content)
-        self.assert_unchanged(directory)
-
-        # makefile の更新は、一覧が同じでも作り直しの契機になる。
-        self.write(directory + "/.gitignore", "/stale.c\n")
-        stamp = saved.with_name(".gitignore_stamp")
-        later = stamp.stat().st_mtime + 2
+        gitignore = self.root / directory / ".gitignore"
+        before = gitignore.stat().st_mtime_ns
+        later = gitignore.stat().st_mtime + 2
         os.utime(self.root / directory / "makepart.mk", (later, later))
-        os.utime(stamp, (later - 1, later - 1))
         self.make(directory)
-        self.assertEqual(self.ignored(directory), ["/one.c"])
+        self.assertEqual(gitignore.stat().st_mtime_ns, before)
+
+    def test_git_status_shows_no_imported_sources(self):
+        """.gitignore 自身と引き込んだソースが、git status に出ない。"""
+        git = [shutil.which("git"), "-C", self.root.as_posix()]
+        subprocess.run([*git, "init", "-q"], check=True)
+        self.write(".gitignore", "/framework/\nobj/\nbin/\nlib/\n")
+        for directory in LEAVES:
+            self.leaf(directory)
+        self.source("one")
+
+        def status():
+            return subprocess.run([*git, "status", "--porcelain", "--untracked-files=all"],
+                                  check=True, stdout=subprocess.PIPE, encoding="utf-8").stdout
+
+        before = status()
+        for directory in LEAVES:
+            self.make(directory)
+            self.assertTrue((self.root / directory / "one.c").is_file())
+        self.assertEqual(status(), before)
 
     def test_saved_list_is_not_a_build_input(self):
-        # MAKEFILE_LIST に残ると、.gitignore_stamp や IDENT のソース一覧の前提条件になる。
+        # MAKEFILE_LIST に残ると、IDENT のソース一覧の前提条件になる。
         directory = LEAVES[0]
         self.leaf(directory)
         self.source("one")
@@ -174,20 +212,73 @@ class GitignoreListTest(unittest.TestCase):
         self.write(directory + "/makelocal.mk",
                    ".PHONY: inspect\ninspect:\n\t@printf '%s\\n' '$(MAKEFILE_LIST)' '$(_MAKEFW_GITIGNORE_SAVED)'\n")
         output = self.make(directory, "inspect").splitlines()
-        self.assertEqual(output[1], "one.c")
+        self.assertEqual(output[1], "v2 one.c")
         self.assertIn("_gitignore.mk", output[0])
         self.assertNotIn(self.saved_list(directory).name, output[0])
 
-    def test_empty_list_keeps_gitignore(self):
-        directory = LEAVES[0]
-        self.leaf(directory)
-        self.source("one")
-        self.make(directory)
-        self.remove_source(directory, "one")
-        before = (self.root / directory / ".gitignore").stat().st_mtime_ns
-        self.make(directory)
-        self.assertEqual(self.ignored(directory), ["/one.c"])
-        self.assertEqual((self.root / directory / ".gitignore").stat().st_mtime_ns, before)
+    def test_empty_list_removes_gitignore(self):
+        for directory in LEAVES:
+            for goal in ("build", "_test_build"):
+                with self.subTest(directory=directory, goal=goal):
+                    shutil.rmtree(self.root / directory, ignore_errors=True)
+                    self.leaf(directory)
+                    self.source("one")
+                    self.make(directory)
+                    self.assertEqual(self.ignored(directory), [SELF, "/one.c"])
+                    self.remove_source(directory, "one")
+                    self.assert_unchanged(directory, "-n", goal)
+                    self.make(directory, goal)
+                    self.assertFalse((self.root / directory / ".gitignore").exists())
+                    self.assertFalse((self.root / directory / "obj/.gitignore_list.mk").exists())
+                    self.assert_unchanged(directory, goal)
+
+                    # 同じ名前を引き込み直すと、作り直す。
+                    self.source("one")
+                    self.make(directory, goal)
+                    self.assertEqual(self.ignored(directory), [SELF, "/one.c"])
+
+    def test_handwritten_gitignore(self):
+        for directory in LEAVES:
+            with self.subTest(directory=directory):
+                shutil.rmtree(self.root / EXTERNAL, ignore_errors=True)
+                self.leaf(directory)
+                # 一部だけが一致する行は、makefw が作った印と見なさない。
+                content = "*.log\n/.gitignore.bak\n#/.gitignore\n"
+                gitignore = self.write(directory + "/.gitignore", content)
+                self.make(directory)
+                self.assert_unchanged(directory)
+                self.make(directory, "clean")
+                self.assertEqual(gitignore.read_text(encoding="utf-8"), content)
+
+                # 引き込みを始めると、上書きする。
+                self.source("one")
+                self.make(directory)
+                self.assertEqual(self.ignored(directory), [SELF, "/one.c"])
+
+    def test_clean_removes_gitignore(self):
+        for directory in LEAVES:
+            with self.subTest(directory=directory):
+                self.leaf(directory)
+                self.source("one")
+                self.make(directory)
+                self.assert_unchanged(directory, "-n", "clean")
+                self.make(directory, "clean")
+                for name in (".gitignore", "one.c", "obj"):
+                    self.assertFalse((self.root / directory / name).exists(), name)
+                self.make(directory)
+                self.assertEqual(self.ignored(directory), [SELF, "/one.c"])
+                self.saved_list(directory)
+
+                # clean を同じ make で実行すると、解析のときにある .gitignore が、ビルドの前に消える。
+                self.make(directory, "clean", "build", jobs=())
+                self.assertEqual(self.ignored(directory), [SELF, "/one.c"])
+                self.assertTrue((self.root / directory / "one.c").is_file())
+                self.assert_unchanged(directory)
+
+                # 引き込みがなくなった後の clean でも、makefw が作った .gitignore を消す。
+                self.remove_source(directory, "one")
+                self.make(directory, "clean")
+                self.assertFalse((self.root / directory / ".gitignore").exists())
 
     def test_failed_replacement_is_retried(self):
         directory = LEAVES[0]
@@ -217,7 +308,7 @@ class GitignoreListTest(unittest.TestCase):
         self.assertEqual(self.saved_list(directory).read_text(encoding="utf-8"), content)
 
         self.make(directory)
-        self.assertEqual(self.ignored(directory), ["/one.c", "/two.c"])
+        self.assertEqual(self.ignored(directory), [SELF, "/one.c", "/two.c"])
 
     def test_output_sync_option_is_not_dry_run(self):
         # MAKEFLAGS の先頭の語が -Oline のとき、n を含むが、-n ではない。-j があると先頭の語にならない。
@@ -230,7 +321,8 @@ class GitignoreListTest(unittest.TestCase):
     def gitignore_goal(self, directory):
         """.gitignore だけを作るゴールを加え、その名前を返す。"""
         self.write(directory + "/makelocal.mk",
-                   ".PHONY: gitignore_only\ngitignore_only: ; @$(MAKE) --no-print-directory $(_MAKEFW_GITIGNORE_STAMP)\n")
+                   ".PHONY: gitignore_only\ngitignore_only: ; "
+                   "@$(if $(_MAKEFW_GITIGNORE_ACTION),$(MAKE) --no-print-directory _makefw_update_gitignore,:)\n")
         return "gitignore_only"
 
     def test_windows_configuration_switch(self):
@@ -263,18 +355,6 @@ class GitignoreListTest(unittest.TestCase):
         switch("static")
         for name in ("mdd", "mtd"):
             self.assertTrue((self.root / directory / "obj" / name).is_dir(), name)
-
-    def test_clean_removes_saved_list(self):
-        directory = LEAVES[0]
-        self.leaf(directory)
-        self.source("one")
-        self.make(directory)
-        self.saved_list(directory)
-        self.make(directory, "clean")
-        self.assertFalse((self.root / directory / "obj").exists())
-        self.make(directory)
-        self.assertEqual(self.ignored(directory), ["/one.c"])
-        self.saved_list(directory)
 
     def test_long_list(self):
         # MSYS の sh.exe が切り詰める長さ (約 8,186 文字) を超える一覧にする。
@@ -327,7 +407,7 @@ build:
             with self.subTest(names=names):
                 self.env["RAW_NAMES"] = names
                 self.make("probe")
-                self.assertEqual(self.ignored("probe"), ["/" + name for name in names.split()])
+                self.assertEqual(self.ignored("probe"), [SELF] + ["/" + name for name in names.split()])
                 saved = self.saved_list("probe").read_text(encoding="utf-8")
                 self.assertNotEqual(saved, previous)
                 previous = saved

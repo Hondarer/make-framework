@@ -315,13 +315,13 @@ ifndef NO_LINK
     # Final link command: static libs are embedded, dynamic libs remain as -l
     ifeq ($(LIB_TYPE),shared)
         ifdef PLATFORM_LINUX
-$(OUTPUT_DIR)/$(TARGET): $(MAKEFW_ARTIFACT_DEPS) $(MAKEFW_ARTIFACT_OBJS) $(STATIC_LIBS) $(LINK_INPUTS) | $(OUTPUT_DIR) $(OBJDIR)
+$(OUTPUT_DIR)/$(TARGET): $(MAKEFW_ARTIFACT_DEPS) $(MAKEFW_ARTIFACT_OBJS) $(STATIC_LIBS) $(LINK_INPUTS) $(_MAKEFW_SHARED_LINK_FILE) | $(OUTPUT_DIR) $(OBJDIR)
 				@$(_MAKEFW_OBJLIST_LINUX); \
 				if [ ! -s "$$objs_file" ] && [ -z "$(strip $(filter-out $(_IDENT_MANIFEST_OBJ),$(MAKEFW_EXTRA_OBJS)) $(STATIC_LIBS) $(LINK_INPUTS) $(DYNAMIC_LIBS))" ]; then \
 					$(_MAKEFW_REMOVE_EMPTY_ARTIFACT); \
 				else \
 				if [ "$$rebuild" = 0 ]; then \
-					for dep in $(MAKEFW_EXTRA_OBJS) $(STATIC_LIBS) $(LINK_INPUTS); do \
+					for dep in $(MAKEFW_EXTRA_OBJS) $(STATIC_LIBS) $(LINK_INPUTS) $(_MAKEFW_SHARED_LINK_FILE); do \
 						if [ "$$dep" -nt "$@" ]; then rebuild=1; break; fi; \
 					done; \
 				fi; \
@@ -329,8 +329,8 @@ $(OUTPUT_DIR)/$(TARGET): $(MAKEFW_ARTIFACT_DEPS) $(MAKEFW_ARTIFACT_OBJS) $(STATI
 					all_objs=$$(tr '\n' ' ' < "$$objs_file" | xargs); \
 					extra_objs="$(strip $(MAKEFW_EXTRA_OBJS))"; \
 					if [ -n "$$extra_objs" ]; then all_objs="$$all_objs $$extra_objs"; fi; \
-					printf '%s\n' "$(strip $(CC) -shared -o $(call _relpath,$@) $$all_objs $(LINK_INPUTS) $(STATIC_LIBS) $(DYNAMIC_LIBS) $(LDFLAGS))"; \
-					set -o pipefail; $(CC) -shared -o $@ $$all_objs $(LINK_INPUTS) $(STATIC_LIBS) $(DYNAMIC_LIBS) $(LDFLAGS) 2>&1 | $(CAPTURE_WARNINGS) $(OUTPUT_DIR)/$(TARGET).warn; \
+					printf '%s\n' "$(strip $(CC) -shared -o $(call _relpath,$@) $$all_objs $(LINK_INPUTS) $(STATIC_LIBS) $(DYNAMIC_LIBS) $(LDFLAGS) $(_MAKEFW_SHARED_LINK_FILE_LDFLAGS))"; \
+					set -o pipefail; $(CC) -shared -o $@ $$all_objs $(LINK_INPUTS) $(STATIC_LIBS) $(DYNAMIC_LIBS) $(LDFLAGS) $(_MAKEFW_SHARED_LINK_FILE_LDFLAGS) 2>&1 | $(CAPTURE_WARNINGS) $(OUTPUT_DIR)/$(TARGET).warn; \
 					_rc=$$?; \
 					$(_MAKEFW_SAVE_LINK_OBJECTS); \
 				else \
@@ -348,8 +348,8 @@ $(OUTPUT_DIR)/$(TARGET): $(MAKEFW_ARTIFACT_DEPS) $(MAKEFW_ARTIFACT_OBJS) $(STATI
             ifneq ($(filter /DEBUG /DEBUG:FULL /DEBUG:FASTLINK,$(LDFLAGS)),)
                 _DLL_SIDE_CHECK += || [ ! -f "$(OUTPUT_DIR)/$(patsubst %.dll,%.pdb,$(TARGET))" ]
             endif
-$(OUTPUT_DIR)/$(TARGET): $(MAKEFW_ARTIFACT_DEPS) $(MAKEFW_ARTIFACT_MSVC_COMPILE) $(STATIC_LIBS) $(LINK_INPUTS) | $(OUTPUT_DIR) $(OBJDIR)
-				@$(call _makefw_write_link_args,/DLL /OUT:$@,$(MAKEFW_EXTRA_OBJS) $(LINK_INPUTS) $(STATIC_LIBS) $(DYNAMIC_LIBS) $(LDFLAGS),$(MAKEFW_EXTRA_OBJS) $(STATIC_LIBS) $(LINK_INPUTS),$(basename $(notdir $(LD))),)$(_MAKEFW_OBJLIST_WINDOWS); \
+$(OUTPUT_DIR)/$(TARGET): $(MAKEFW_ARTIFACT_DEPS) $(MAKEFW_ARTIFACT_MSVC_COMPILE) $(STATIC_LIBS) $(LINK_INPUTS) $(_MAKEFW_SHARED_LINK_FILE) | $(OUTPUT_DIR) $(OBJDIR)
+				@$(call _makefw_write_link_args,/DLL /OUT:$@,$(MAKEFW_EXTRA_OBJS) $(LINK_INPUTS) $(STATIC_LIBS) $(DYNAMIC_LIBS) $(LDFLAGS) $(_MAKEFW_SHARED_LINK_FILE_LDFLAGS),$(MAKEFW_EXTRA_OBJS) $(STATIC_LIBS) $(LINK_INPUTS),$(basename $(notdir $(LD))),)$(_MAKEFW_OBJLIST_WINDOWS); \
 				if [ ! -s "$$objs_file" ] && [ -z "$(if $(strip $(filter-out $(_IDENT_MANIFEST_OBJ),$(MAKEFW_EXTRA_OBJS)) $(STATIC_LIBS) $(LINK_INPUTS) $(DYNAMIC_LIBS)),1)" ]; then \
 					$(_MAKEFW_REMOVE_EMPTY_ARTIFACT); \
 				else \
@@ -398,13 +398,13 @@ $(OUTPUT_DIR)/$(TARGET_STATIC): $(MAKEFW_ARTIFACT_DEPS) $(MAKEFW_ARTIFACT_OBJS) 
 				if [ ! -s "$(OUTPUT_DIR)/$(TARGET_STATIC).warn" ]; then rm -f "$(OUTPUT_DIR)/$(TARGET_STATIC).warn"; fi; \
 				exit $$_rc
 # shared lib: static lib 完成後にリンク
-$(OUTPUT_DIR)/$(TARGET): $(MAKEFW_ARTIFACT_DEPS) $(OUTPUT_DIR)/$(TARGET_STATIC) $(STATIC_LIBS) $(LINK_INPUTS) | $(OUTPUT_DIR) $(OBJDIR)
+$(OUTPUT_DIR)/$(TARGET): $(MAKEFW_ARTIFACT_DEPS) $(OUTPUT_DIR)/$(TARGET_STATIC) $(STATIC_LIBS) $(LINK_INPUTS) $(_MAKEFW_SHARED_LINK_FILE) | $(OUTPUT_DIR) $(OBJDIR)
 				@$(_MAKEFW_OBJLIST_LINUX); \
 				if [ ! -s "$$objs_file" ] && [ -z "$(strip $(filter-out $(_IDENT_MANIFEST_OBJ),$(MAKEFW_EXTRA_OBJS)) $(LINK_INPUTS) $(STATIC_LIBS) $(DYNAMIC_LIBS))" ]; then \
 					$(_MAKEFW_REMOVE_EMPTY_ARTIFACT); \
 				else \
 				if [ "$$rebuild" = 0 ]; then \
-					for dep in $(MAKEFW_EXTRA_OBJS) $(OUTPUT_DIR)/$(TARGET_STATIC) $(STATIC_LIBS) $(LINK_INPUTS); do \
+					for dep in $(MAKEFW_EXTRA_OBJS) $(OUTPUT_DIR)/$(TARGET_STATIC) $(STATIC_LIBS) $(LINK_INPUTS) $(_MAKEFW_SHARED_LINK_FILE); do \
 						if [ "$$dep" -nt "$@" ]; then rebuild=1; break; fi; \
 					done; \
 				fi; \
@@ -412,8 +412,8 @@ $(OUTPUT_DIR)/$(TARGET): $(MAKEFW_ARTIFACT_DEPS) $(OUTPUT_DIR)/$(TARGET_STATIC) 
 					all_objs=$$(tr '\n' ' ' < "$$objs_file" | xargs); \
 					extra_objs="$(strip $(MAKEFW_EXTRA_OBJS))"; \
 					if [ -n "$$extra_objs" ]; then all_objs="$$all_objs $$extra_objs"; fi; \
-					printf '%s\n' "$(strip $(CC) -shared -o $(call _relpath,$@) $$all_objs $(LINK_INPUTS) $(STATIC_LIBS) $(DYNAMIC_LIBS) $(LDFLAGS))"; \
-					set -o pipefail; $(CC) -shared -o $@ $$all_objs $(LINK_INPUTS) $(STATIC_LIBS) $(DYNAMIC_LIBS) $(LDFLAGS) 2>&1 | $(CAPTURE_WARNINGS) $(OUTPUT_DIR)/$(TARGET).warn; \
+					printf '%s\n' "$(strip $(CC) -shared -o $(call _relpath,$@) $$all_objs $(LINK_INPUTS) $(STATIC_LIBS) $(DYNAMIC_LIBS) $(LDFLAGS) $(_MAKEFW_SHARED_LINK_FILE_LDFLAGS))"; \
+					set -o pipefail; $(CC) -shared -o $@ $$all_objs $(LINK_INPUTS) $(STATIC_LIBS) $(DYNAMIC_LIBS) $(LDFLAGS) $(_MAKEFW_SHARED_LINK_FILE_LDFLAGS) 2>&1 | $(CAPTURE_WARNINGS) $(OUTPUT_DIR)/$(TARGET).warn; \
 					_rc=$$?; \
 					$(_MAKEFW_SAVE_LINK_OBJECTS); \
 				else \
@@ -455,8 +455,8 @@ $(OUTPUT_DIR)/$(TARGET_STATIC): $(MAKEFW_ARTIFACT_DEPS) $(MAKEFW_ARTIFACT_MSVC_C
 				if [ ! -s "$(OUTPUT_DIR)/$(TARGET_STATIC).warn" ]; then rm -f "$(OUTPUT_DIR)/$(TARGET_STATIC).warn"; fi; \
 				exit $$_rc
 # DLL: static lib 完成後にリンク
-$(OUTPUT_DIR)/$(TARGET): $(MAKEFW_ARTIFACT_DEPS) $(OUTPUT_DIR)/$(TARGET_STATIC) $(STATIC_LIBS) $(LINK_INPUTS) | $(OUTPUT_DIR) $(OBJDIR)
-				@$(call _makefw_write_link_args,/DLL /OUT:$@,$(MAKEFW_EXTRA_OBJS) $(LINK_INPUTS) $(STATIC_LIBS) $(DYNAMIC_LIBS) $(LDFLAGS),$(MAKEFW_EXTRA_OBJS) $(OUTPUT_DIR)/$(TARGET_STATIC) $(STATIC_LIBS) $(LINK_INPUTS),$(basename $(notdir $(LD))),)$(_MAKEFW_OBJLIST_WINDOWS); \
+$(OUTPUT_DIR)/$(TARGET): $(MAKEFW_ARTIFACT_DEPS) $(OUTPUT_DIR)/$(TARGET_STATIC) $(STATIC_LIBS) $(LINK_INPUTS) $(_MAKEFW_SHARED_LINK_FILE) | $(OUTPUT_DIR) $(OBJDIR)
+				@$(call _makefw_write_link_args,/DLL /OUT:$@,$(MAKEFW_EXTRA_OBJS) $(LINK_INPUTS) $(STATIC_LIBS) $(DYNAMIC_LIBS) $(LDFLAGS) $(_MAKEFW_SHARED_LINK_FILE_LDFLAGS),$(MAKEFW_EXTRA_OBJS) $(OUTPUT_DIR)/$(TARGET_STATIC) $(STATIC_LIBS) $(LINK_INPUTS),$(basename $(notdir $(LD))),)$(_MAKEFW_OBJLIST_WINDOWS); \
 				if [ ! -s "$$objs_file" ] && [ -z "$(if $(strip $(filter-out $(_IDENT_MANIFEST_OBJ),$(MAKEFW_EXTRA_OBJS)) $(LINK_INPUTS) $(STATIC_LIBS) $(DYNAMIC_LIBS)),1)" ]; then \
 					$(_MAKEFW_REMOVE_EMPTY_ARTIFACT); \
 				else \
@@ -597,9 +597,14 @@ endif
 endef
 
 # 2 段階の展開は、宣言より後の規則にだけ効く。makepart.mk などに書かれた規則には影響させない。
-ifdef PLATFORM_LINUX
 .SECONDEXPANSION:
 
+# flex、bison、mc.exe による生成 (_flex_bison_compile.mk、_resource_compile.mk)
+# Generate sources with flex, bison and mc.exe
+$(eval $(value _makefw_flex_bison_rules))
+$(eval $(value _makefw_message_rules))
+
+ifdef PLATFORM_LINUX
 # 生成したソース (gen/*.c) のコンパイル (_flex_bison_compile.mk)
 # Compile generated sources (gen/*.c)
 $(eval $(generated_source_compile_rule))
@@ -636,15 +641,15 @@ $(GENDIR):
 # Convert absolute paths under $(CURDIR) to relative paths (for readable make output)
 _relpath = $(call _makefw_decode_path,$(patsubst $(call _makefw_encode_path,$(CURDIR))/%,%,$(call _makefw_pack_path_roots,$(1))))
 
-# clean 時に .gitignore へ反映する対象:
+# clean で削除する、引き込んだソース:
 # TEST_SRCS/ADD_SRCS のうち、カレント ディレクトリ外のソース
 ifneq (,$(filter clean _clean_main rebuild,$(MAKECMDGOALS)))
-MAKEFW_CLEAN_GITIGNORE_SRCS := $(call _makefw_clean_external_sources)
+MAKEFW_CLEAN_EXTERNAL_SRCS := $(call _makefw_clean_external_sources)
 else
-MAKEFW_CLEAN_GITIGNORE_SRCS :=
+MAKEFW_CLEAN_EXTERNAL_SRCS :=
 endif
 
-MAKEFW_CLEAN_IMPORTED_SRCS := $(strip $(sort $(notdir $(CP_SRCS) $(LINK_SRCS)) $(MAKEFW_CLEAN_GITIGNORE_SRCS)))
+MAKEFW_CLEAN_IMPORTED_SRCS := $(strip $(sort $(notdir $(CP_SRCS) $(LINK_SRCS)) $(MAKEFW_CLEAN_EXTERNAL_SRCS)))
 
 CLEAN_COMMON := $(strip $(OBJDIR) $(GENDIR) $(MAKEFW_CLEAN_IMPORTED_SRCS))
 ifndef NO_LINK
@@ -674,22 +679,11 @@ endif
 .PHONY: clean _clean_main
 clean: _pre_clean_hook _clean_main _post_clean_hook
 
-# .gitignore の一覧は .gitignore_stamp と同じ理由で環境変数として渡し、削除の一覧はレシピ行を分ける。
-# see: https://sourceware.org/pipermail/cygwin/2014-May/215364.html
-_clean_main: export MAKEFW_IN_CLEAN_GITIGNORE = $(addprefix /,$(MAKEFW_CLEAN_GITIGNORE_SRCS))
-
 # 実際のクリーン処理
 # Actual clean process
 _clean_main:
-    # .gitignore の再生成 (コミット差分が出ないように)
-    # Regenerate .gitignore (avoid commit diffs)
-    # 一意な一時ファイルを使って .gitignore を置換する
-    # Replace .gitignore through a unique temporary file
-    ifneq ($(strip $(MAKEFW_CLEAN_GITIGNORE_SRCS)),)
-		@tmp=$$(mktemp .gitignore.tmp.XXXXXX); \
-		printf '%s\n' $$MAKEFW_IN_CLEAN_GITIGNORE > "$$tmp" && mv "$$tmp" .gitignore || { rc=$$?; rm -f "$$tmp"; exit $$rc; }
-    endif
 	$(call _makefw_clean_paths_chunked,$(strip $(CLEAN_COMMON) $(CLEAN_OS)) *.warn)
+	$(_MAKEFW_CLEAN_GITIGNORE)
     # 空ディレクトリを削除する。obj は全 CRT サブディレクトリを含めて削除する
     # Remove directories. Remove obj entirely including all CRT subdirs
     ifndef NO_LINK

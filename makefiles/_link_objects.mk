@@ -16,18 +16,20 @@ _makefw_link_expected = $(sort $(patsubst ./%,%,$(OBJS) $(call _makefw_link_extr
 # 指定の符号化 (_makefw_link_encode) は _path_functions.mk で定義する。
 _makefw_link_kind = $(if $(filter $(notdir $(1)),$(MAKEFW_STATIC_TARGETS)),static,$(MAKEFW_LINK_KIND))
 _makefw_link_tool = $(if $(filter static,$(call _makefw_link_kind,$(1))),$(AR),$(if $(filter executable,$(MAKEFW_LINK_KIND)),$(LD),$(if $(PLATFORM_LINUX),$(CC),$(LD))))
-# EXE のリンクだけに _WIN32_MANIFEST_LDFLAGS を加える。DLL と静的ライブラリには加えない
-_makefw_link_flags = $(if $(filter static,$(call _makefw_link_kind,$(1))),$(if $(PLATFORM_WINDOWS),$(LIB_LTCG)),$(LDFLAGS) $(if $(filter executable,$(MAKEFW_LINK_KIND)),$(_WIN32_MANIFEST_LDFLAGS)))
+# EXE のリンクだけに _WIN32_MANIFEST_LDFLAGS を、共有ライブラリのリンクだけに
+# _MAKEFW_SHARED_LINK_FILE_LDFLAGS を加える。静的ライブラリには、どちらも加えない (_flags.mk)
+_makefw_link_flags = $(if $(filter static,$(call _makefw_link_kind,$(1))),$(if $(PLATFORM_WINDOWS),$(LIB_LTCG)),$(LDFLAGS) $(if $(filter executable,$(MAKEFW_LINK_KIND)),$(_WIN32_MANIFEST_LDFLAGS),$(_MAKEFW_SHARED_LINK_FILE_LDFLAGS)))
+# リンカーが読むファイル (マニフェスト、バージョン スクリプト、.def) のパス。空白を含む場合がある。
+_makefw_link_file = $(if $(filter executable,$(MAKEFW_LINK_KIND)),$(_WIN32_MANIFEST_INPUT),$(_MAKEFW_SHARED_LINK_FILE))
 _makefw_link_libraries = $(if $(filter static,$(call _makefw_link_kind,$(1))),,$(if $(filter executable,$(MAKEFW_LINK_KIND)),$(LIBS),$(STATIC_LIBS) $(DYNAMIC_LIBS)))
 _makefw_link_config = v1|kind=$(call _makefw_link_kind,$(1))|tool=$(call _makefw_link_encode,$(call _makefw_link_tool,$(1)))|flags=$(call _makefw_link_encode,$(call _makefw_link_flags,$(1)))|libs=$(call _makefw_link_encode,$(call _makefw_link_libraries,$(1)))|files=$(call _makefw_link_encode,$(if $(filter executable,$(MAKEFW_LINK_KIND)),$(LIBSFILES)))|extra=$(call _makefw_link_encode,$(MAKEFW_EXTRA_OBJS))|inputs=$(call _makefw_link_encode,$(if $(filter static,$(call _makefw_link_kind,$(1))),$(RESOURCE_OBJS),$(LINK_INPUTS)))
 _makefw_link_config_changed = $(if $(and $(findstring |$(call _makefw_link_config,$(1))|,|$(_MAKEFW_LINKED_CONFIG_$(notdir $(1)))|),$(findstring |$(_MAKEFW_LINKED_CONFIG_$(notdir $(1)))|,|$(call _makefw_link_config,$(1))|)),,1)
-_makefw_link_dry_run = $(findstring n,$(filter-out --%,$(firstword $(MAKEFLAGS))))
 # Make 4.0 の file 関数で長い構成をシェル経由にせず渡す。-n では未作成の OBJDIR に書かない。
 # see: https://www.gnu.org/software/make/manual/html_node/File-Function.html
-_makefw_write_link_config = $(if $(_makefw_link_dry_run),,$(file >$(call _makefw_link_state,$(1)).expected,_MAKEFW_LINKED_CONFIG_$(notdir $(1)) := $(call _makefw_link_config,$(1))))
+_makefw_write_link_config = $(if $(_makefw_dry_run),,$(file >$(call _makefw_link_state,$(1)).expected,_MAKEFW_LINKED_CONFIG_$(notdir $(1)) := $(call _makefw_link_config,$(1))))
 
 # 保存一覧はビルド入力ではないため、MAKEFILE_LIST には残さない。
-# .gitignore_stamp や IDENT が保存一覧の更新で再生成されることを防ぐ。
+# IDENT が保存一覧の更新で再生成されることを防ぐ。
 _MAKEFW_LINK_MAKEFILE_LIST := $(MAKEFILE_LIST)
 include $(wildcard $(foreach target,$(MAKEFW_LINK_TARGETS),$(call _makefw_link_state,$(target))))
 MAKEFILE_LIST := $(_MAKEFW_LINK_MAKEFILE_LIST)
@@ -99,7 +101,7 @@ endef
 #   .link-tail  応答ファイルのオブジェクトより後の引数 (1 行)
 #   引数は 1 行にまとめて書く。/MANIFESTINPUT:"..." のように引用符で空白を含む値を囲む引数があり、
 #   空白で行に分けると、引用符が行をまたいで link.exe が 1 つの引数として解釈しないため。
-#   .link-deps  更新の判定に使う依存 (1 行に 1 つ)
+#   .link-deps  更新の判定に使う依存 (1 行に 1 つ)。$(3) と、リンカーが読むファイル (_makefw_link_file)
 #   .link-show  表示の前半と後半 (2 行。シェルの echo "..." と同じく " を除く)
 #   表示は msvc_format_cmd.ps1 が @応答ファイルの中身を展開するため、実行体と DLL のリンクでは前半をリンカーの名前だけ、
 #   後半を空にし、「link @応答ファイル」を渡す (引数を応答ファイルと表示の両方に書くと、表示が 2 重になる)。
@@ -107,7 +109,7 @@ endef
 _makefw_link_args_file = $(OBJDIR)/$(notdir $@)
 _makefw_link_lines = $(subst $(_makefw_link_space),$(_makefw_link_newline),$(strip $(1)))
 define _makefw_write_link_args
-$(if $(_makefw_link_dry_run),,$(file >$(_makefw_link_args_file).link-head,$(strip $(1)))$(file >$(_makefw_link_args_file).link-tail,$(strip $(2)))$(file >$(_makefw_link_args_file).link-deps,$(call _makefw_link_lines,$(3)))$(file >$(_makefw_link_args_file).link-show,$(subst ",,$(strip $(4)))$(_makefw_link_newline)$(subst ",,$(strip $(5)))))
+$(if $(_makefw_dry_run),,$(file >$(_makefw_link_args_file).link-head,$(strip $(1)))$(file >$(_makefw_link_args_file).link-tail,$(strip $(2)))$(file >$(_makefw_link_args_file).link-deps,$(call _makefw_link_lines,$(3))$(if $(_makefw_link_file),$(_makefw_link_newline)$(_makefw_link_file)))$(file >$(_makefw_link_args_file).link-show,$(subst ",,$(strip $(4)))$(_makefw_link_newline)$(subst ",,$(strip $(5)))))
 endef
 # 書き出したファイルから応答ファイルを組み立て、依存の更新を判定する。$(1) は応答ファイルのパス (シェルの式)。
 # 呼び出す前に rebuild と objs_file (_MAKEFW_OBJLIST) が決まっていること。
@@ -136,7 +138,7 @@ _MAKEFW_OBJLIST_WINDOWS = $(call _MAKEFW_OBJLIST,windows,"$(MSVC_CRT_SUBDIR)")
 # Windows では、成果物の絶対パスの比較と記録の行の生成をレシピの外で行い、レシピの長さをルートの長さによらないものにする。
 # 比較は make の関数で行い、記録する行は $(file) で書き出す (-n では書かない)。シェルでは組み込みの read で読む。
 _makefw_link_output_changed = $(if $(and $(findstring |$(abspath $(1))|,|$(_MAKEFW_LINKED_OUTPUT_$(notdir $(1)))|),$(findstring |$(_MAKEFW_LINKED_OUTPUT_$(notdir $(1)))|,|$(abspath $(1))|)),,1)
-_makefw_write_link_output = $(if $(_makefw_link_dry_run),,$(file >$(call _makefw_link_state,$(1)).output,_MAKEFW_LINKED_OUTPUT_$(notdir $(1)) := $(abspath $(1))))
+_makefw_write_link_output = $(if $(_makefw_dry_run),,$(file >$(call _makefw_link_state,$(1)).output,_MAKEFW_LINKED_OUTPUT_$(notdir $(1)) := $(abspath $(1))))
 
 # リンク成功後だけ一覧を置換する。失敗・中断時は前回の一覧を維持する。
 define _MAKEFW_SAVE_LINK_OBJECTS

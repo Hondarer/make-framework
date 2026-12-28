@@ -449,7 +449,7 @@ else
 _MAKEFW_RECORD_BUILD_INPUT = :
 _MAKEFW_CHECK_BUILD_INPUT =
 endif
-ifneq ($(findstring n,$(filter-out --%,$(firstword $(MAKEFLAGS)))),)
+ifneq ($(_makefw_dry_run),)
 _MAKEFW_CHECK_BUILD_INPUT =
 endif
 
@@ -482,7 +482,7 @@ $(OUTPUT_DIR)/$(TARGET): $(MAKEFW_ARTIFACT_DEPS) $(MAKEFW_ARTIFACT_OBJS) $(LINK_
 				if [ ! -s "$(OUTPUT_DIR)/$(TARGET).warn" ]; then rm -f "$(OUTPUT_DIR)/$(TARGET).warn"; fi; \
 				exit $$_rc
     else ifdef PLATFORM_WINDOWS
-$(OUTPUT_DIR)/$(TARGET): $(MAKEFW_ARTIFACT_DEPS) $(MAKEFW_ARTIFACT_MSVC_COMPILE) $(LINK_INPUTS) $(LIBSFILES) | $(OUTPUT_DIR) $(OBJDIR)
+$(OUTPUT_DIR)/$(TARGET): $(MAKEFW_ARTIFACT_DEPS) $(MAKEFW_ARTIFACT_MSVC_COMPILE) $(LINK_INPUTS) $(LIBSFILES) $(call _makefw_escape_path,$(_WIN32_MANIFEST_INPUT)) | $(OUTPUT_DIR) $(OBJDIR)
 				@$(call _makefw_write_link_args,$(LDFLAGS) $(_WIN32_MANIFEST_LDFLAGS) /PDB:$(patsubst %.exe,%.pdb,$@) /ILK:$(OBJDIR)/$(patsubst %.exe,%.ilk,$@) /OUT:$@,$(MAKEFW_EXTRA_OBJS) $(LINK_INPUTS) $(LIBS),$(MAKEFW_EXTRA_OBJS) $(LINK_INPUTS) $(LIBSFILES),$(basename $(notdir $(LD))),)$(_MAKEFW_OBJLIST_WINDOWS); \
 				if [ ! -s "$$objs_file" ] && [ -z "$(if $(strip $(filter-out $(_IDENT_MANIFEST_OBJ),$(MAKEFW_EXTRA_OBJS)) $(LINK_INPUTS)),1)" ]; then \
 					$(_MAKEFW_REMOVE_EMPTY_ARTIFACT); \
@@ -579,9 +579,14 @@ endif
 endef
 
 # 2 段階の展開は、宣言より後の規則にだけ効く。makepart.mk などに書かれた規則には影響させない。
-ifdef PLATFORM_LINUX
 .SECONDEXPANSION:
 
+# flex、bison、mc.exe による生成 (_flex_bison_compile.mk、_resource_compile.mk)
+# Generate sources with flex, bison and mc.exe
+$(eval $(value _makefw_flex_bison_rules))
+$(eval $(value _makefw_message_rules))
+
+ifdef PLATFORM_LINUX
 # 生成したソース (gen/*.c) のコンパイル (_flex_bison_compile.mk)
 # Compile generated sources (gen/*.c)
 $(eval $(generated_source_compile_rule))
@@ -618,15 +623,15 @@ $(GENDIR):
 # Convert absolute paths under $(CURDIR) to relative paths (for readable make output)
 _relpath = $(call _makefw_decode_path,$(patsubst $(call _makefw_encode_path,$(CURDIR))/%,%,$(call _makefw_pack_path_roots,$(1))))
 
-# clean 時に .gitignore へ反映する対象:
+# clean で削除する、引き込んだソース:
 # TEST_SRCS/ADD_SRCS のうち、カレント ディレクトリ外のソース
 ifneq (,$(filter clean _clean_main rebuild,$(MAKECMDGOALS)))
-MAKEFW_CLEAN_GITIGNORE_SRCS := $(call _makefw_clean_external_sources)
+MAKEFW_CLEAN_EXTERNAL_SRCS := $(call _makefw_clean_external_sources)
 else
-MAKEFW_CLEAN_GITIGNORE_SRCS :=
+MAKEFW_CLEAN_EXTERNAL_SRCS :=
 endif
 
-MAKEFW_CLEAN_IMPORTED_SRCS := $(strip $(sort $(notdir $(CP_SRCS) $(LINK_SRCS)) $(MAKEFW_CLEAN_GITIGNORE_SRCS)))
+MAKEFW_CLEAN_IMPORTED_SRCS := $(strip $(sort $(notdir $(CP_SRCS) $(LINK_SRCS)) $(MAKEFW_CLEAN_EXTERNAL_SRCS)))
 
 CLEAN_COMMON := $(strip $(call _relpath,$(OUTPUT_DIR)/$(TARGET)) $(call _relpath,$(OUTPUT_DIR)/$(TARGET).warn) $(OBJDIR) $(GENDIR) $(GCOVDIR) $(COVERAGEDIR) $(MAKEFW_CLEAN_IMPORTED_SRCS) results test.stamp)
 ifdef PLATFORM_LINUX
@@ -638,22 +643,11 @@ endif
 .PHONY: clean _clean_main
 clean: _pre_clean_hook _clean_main _post_clean_hook
 
-# .gitignore の一覧は .gitignore_stamp と同じ理由で環境変数として渡し、削除の一覧はレシピ行を分ける。
-# see: https://sourceware.org/pipermail/cygwin/2014-May/215364.html
-_clean_main: export MAKEFW_IN_CLEAN_GITIGNORE = $(addprefix /,$(MAKEFW_CLEAN_GITIGNORE_SRCS))
-
 # 実際のクリーン処理
 # Actual clean process
 _clean_main:
-    # .gitignore の再生成 (コミット差分が出ないように)
-    # Regenerate .gitignore (avoid commit diffs)
-    # 一意な一時ファイルを使って .gitignore を置換する
-    # Replace .gitignore through a unique temporary file
-    ifneq ($(strip $(MAKEFW_CLEAN_GITIGNORE_SRCS)),)
-		@tmp=$$(mktemp .gitignore.tmp.XXXXXX); \
-		printf '%s\n' $$MAKEFW_IN_CLEAN_GITIGNORE > "$$tmp" && mv "$$tmp" .gitignore || { rc=$$?; rm -f "$$tmp"; exit $$rc; }
-    endif
 	$(call _makefw_clean_paths_chunked,$(strip $(CLEAN_COMMON) $(CLEAN_OS)) *.warn)
+	$(_MAKEFW_CLEAN_GITIGNORE)
     # 空ディレクトリを削除する。obj は全 CRT サブディレクトリを含めて削除する
     # Remove directories. Remove obj entirely including all CRT subdirs
 	@rmdir "$(call _relpath,$(OUTPUT_DIR))" 2>/dev/null; rm -rf obj 2>/dev/null; true

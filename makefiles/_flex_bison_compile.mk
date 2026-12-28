@@ -16,7 +16,8 @@
 # makepart.mk 側では $(GENDIR) 変数をまだ参照できない。makepart.mk 側ではリテラル
 # "gen" を直接使うこと (framework/makefw/docs/makeparts.md の例 6 を参照)。
 #
-# 前提: _collect_srcs.mk (SRCS_L / SRCS_Y) と _flags.mk (OBJDIR / GENDIR) の後、
+# 前提: _collect_srcs.mk (SRCS_L / SRCS_Y)、_flags.mk (OBJDIR / GENDIR)、
+# _compile_conditions.mk (条件の記録と比較) の後、
 # Windows では _msvc_compile.mk (_run_msvc_compile) の後に include する。
 
 BISON ?= bison
@@ -49,15 +50,38 @@ _gen: $(GENDIR_C) $(GEN_TAB_H)
 
 ifneq ($(strip $(GEN_TAB_C)$(GEN_LEX_C)),)
 
+# 生成したときの条件 (_compile_conditions.mk) を読み込む。
+# 記録はビルドの入力ではないため、MAKEFILE_LIST には残さない (_link_objects.mk と同じ)。
+_MAKEFW_GENERATED_MAKEFILE_LIST := $(MAKEFILE_LIST)
+include $(wildcard $(call _makefw_generated_records,$(notdir $(GEN_TAB_C) $(GEN_LEX_C))))
+MAKEFILE_LIST := $(_MAKEFW_GENERATED_MAKEFILE_LIST)
+
+# 生成の規則。生成元の更新のほか、BISON / BISONFLAGS と FLEX / FLEXFLAGS の値が前回と違うときと、
+# 出力がないときに生成し直す。比べるのは値だけで、同じ名前のコマンドの更新には気付かない。
+# 条件の比較は、前提条件の 2 段階目の展開で行う。1 つの出力だけに足した指定
+# (gen/<名前>.tab.c: BISONFLAGS += ...) も、比較に入れるためである。
+# makesrc_c_cpp.mk と makelibsrc_c_cpp.mk が、.SECONDEXPANSION の宣言の後に $(eval $(value ...)) で規則にする。
+# see: https://www.gnu.org/software/make/manual/html_node/Secondary-Expansion.html
+#
+# bison は 1 回の実行で .tab.c と .tab.h を出力する。正本のターゲットを .tab.c だけにし、
+# .tab.h は .tab.c に依存させて存在だけを確認する。1 つの出力だけに足した指定は、.tab.c に書く。
+# .tab.h の更新時刻を .tab.c より後にそろえ、確認の規則が make のたびに動かないようにする。
+define _makefw_flex_bison_rules
 # .y -> (bison) .tab.c / .tab.h
-$(GENDIR)/%.tab.c $(GENDIR)/%.tab.h: %.y | $(GENDIR)
-	@echo "bison $(BISONFLAGS) $<"
-	$(BISON) -d $(BISONFLAGS) -o $(GENDIR)/$*.tab.c $<
+$(GENDIR)/%.tab.c: %.y $$(call _makefw_generated_prerequisite,$$*.tab.c,$$(call _makefw_generated_config,$$(BISON),$$(BISONFLAGS)),$(GENDIR)/$$*.tab.c $(GENDIR)/$$*.tab.h) | $(GENDIR)
+	@$(call _makefw_generated_start,$(@F),$(call _makefw_generated_config,$(BISON),$(BISONFLAGS)))echo "bison $(BISONFLAGS) $<"
+	$(BISON) -d $(BISONFLAGS) -o $@ $<
+	@touch -c "$(@:.c=.h)" && $(call _makefw_generated_finish,$(@F))
+
+$(GENDIR)/%.tab.h: $(GENDIR)/%.tab.c
+	@test -f "$@"
 
 # .l -> (flex) .lex.c
-$(GENDIR)/%.lex.c: %.l | $(GENDIR)
-	@echo "flex $(FLEXFLAGS) $<"
+$(GENDIR)/%.lex.c: %.l $$(call _makefw_generated_prerequisite,$$*.lex.c,$$(call _makefw_generated_config,$$(FLEX),$$(FLEXFLAGS)),$(GENDIR)/$$*.lex.c) | $(GENDIR)
+	@$(call _makefw_generated_start,$(@F),$(call _makefw_generated_config,$(FLEX),$(FLEXFLAGS)))echo "flex $(FLEXFLAGS) $<"
 	$(FLEX) $(FLEXFLAGS) -o $@ $<
+	@$(call _makefw_generated_finish,$(@F))
+endef
 
 # bison/flex の生成物は、obj/*.o の生成過程でだけ作られる中間ファイルと見なされ、
 # GNU Make の既定では make の終了時に削除される。削除されると、サブディレクトリの

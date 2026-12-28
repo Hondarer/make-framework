@@ -54,3 +54,34 @@ _makefw_reject_stale_source = $(if $(filter $(1),$(_MAKEFW_STALE_IMPORTS)),_make
 # Windows のソースの一覧から、前回と条件が違うものを返す。
 # 引数: $(1)=ソースの一覧、$(2)=今回の条件 (一覧のソースに共通)
 _makefw_config_changed_srcs = $(foreach src,$(1),$(if $(call _makefw_config_unchanged,$(basename $(notdir $(src))).obj,$(2)),,$(src)))
+
+# これを前提条件に加えた規則は、必ず実行される。
+.PHONY: _makefw_always_run
+_makefw_always_run: ;
+
+# flex、bison、mc.exe で生成するファイルの条件の記録と比較
+# Record and compare the conditions each generated file was produced with
+#
+# 条件は、出力ごとの $(GENDIR)/<出力のファイル名>.condition.mk に、変数の定義として残す。
+#   _MAKEFW_GENERATED_CONFIG_<出力のファイル名> := v1|tool=...|flags=...
+# GENDIR は Windows のビルド構成の間で共有されるため、構成ごとに分かれる OBJDIR には置かない。
+# 記録を使う規則は、_flex_bison_compile.mk と _resource_compile.mk にある。
+# 記録は解析のときに読み込み、make の関数だけで比べる (プロセスを起動しない)。
+
+# 記録のファイル。引数: $(1)=出力のファイル名 (複数可)
+_makefw_generated_records = $(patsubst %,$(GENDIR)/%.condition.mk,$(1))
+
+# 条件の 1 行。空白を含まない。引数: $(1)=コマンド、$(2)=指定
+_makefw_generated_config = v1|tool=$(call _makefw_link_encode,$(1))|flags=$(call _makefw_link_encode,$(2))
+
+# 生成の規則に足す前提条件。条件が前回と違うときと、出力が 1 つでもないときだけ、必ず実行させるターゲットを返す。
+# 引数: $(1)=出力のファイル名、$(2)=今回の条件、$(3)=1 回の実行で作る出力の一覧
+_makefw_generated_prerequisite = $(if $(and $(call _makefw_same_value,$(_MAKEFW_GENERATED_CONFIG_$(1)),$(2)),$(if $(filter-out $(wildcard $(3)),$(3)),,1)),,_makefw_always_run)
+
+# 生成の前に記録を空にし、成功した後に新しい記録へ置き換える。
+# 失敗した後や、途中で止めた後の make は、必ず生成し直す。
+# file 関数は、レシピのシェルより前に実行される。make -n では書かない。
+# 引数: $(1)=出力のファイル名、$(2)=今回の条件
+# see: https://www.gnu.org/software/make/manual/html_node/File-Function.html
+_makefw_generated_start = $(if $(_makefw_dry_run),,$(file >$(_makefw_generated_records),)$(file >$(_makefw_generated_records).expected,_MAKEFW_GENERATED_CONFIG_$(1) := $(2)))
+_makefw_generated_finish = mv -f "$(_makefw_generated_records).expected" "$(_makefw_generated_records)"

@@ -184,8 +184,24 @@ ifdef PLATFORM_WINDOWS
     endif
     # EXE のリンク時にだけ使う。_link_objects.mk の _makefw_link_flags で MAKEFW_LINK_KIND を見て追加する
     _WIN32_MANIFEST_LDFLAGS := /MANIFEST:EMBED /MANIFESTINPUT:"$(_WIN32_MANIFEST_WIN)"
+    # EXE の規則の前提条件と、レシピの中の新旧の判定に使うパス (空白を保つ)。
+    # makepart.mk の規則がファイルを生成する場合に、その規則のターゲットと一致するよう、書かれた値のまま使う。
+    # MSYS 形式 (/d/...) のパスは、ネイティブの make が開けないため、変換した後のパスを使う。
+    _WIN32_MANIFEST_INPUT := $(if $(filter /%,$(call _makefw_encode_path,$(_WIN32_MANIFEST_FILE))),$(_WIN32_MANIFEST_WIN),$(_WIN32_MANIFEST_FILE))
   endif
 endif
+
+# LINK_VERSION_SCRIPT: Linux の共有ライブラリのリンクに渡すバージョン スクリプト
+# LINK_DEF_FILE: Windows の DLL のリンクに渡すモジュール定義ファイル (.def)
+# 使い方: makepart.mk に LINK_VERSION_SCRIPT = exports.map のように、ファイル 1 つを、make を実行する
+# ディレクトリからの相対パスか絶対パスで記述する。半角空白を含むパスは使えない。
+# 共有ライブラリの規則 (LIB_TYPE が shared と both) だけが使い、EXE と静的ライブラリでは無視する。
+# LDFLAGS に加えないのは、EXE にも渡るためである。ファイルを規則の前提条件にし、内容の変化でもリンクし直す。
+# see: https://sourceware.org/binutils/docs/ld/VERSION.html
+# see: https://learn.microsoft.com/en-us/cpp/build/reference/def-specify-module-definition-file
+_MAKEFW_SHARED_LINK_FILE := $(strip $(if $(PLATFORM_WINDOWS),$(LINK_DEF_FILE),$(LINK_VERSION_SCRIPT)))
+_MAKEFW_VERSION_SCRIPT_OPTION := -Wl,--version-script=
+_MAKEFW_SHARED_LINK_FILE_LDFLAGS := $(addprefix $(if $(PLATFORM_WINDOWS),/DEF:,$(_MAKEFW_VERSION_SCRIPT_OPTION)),$(_MAKEFW_SHARED_LINK_FILE))
 
 # runtime
 ifdef PLATFORM_LINUX

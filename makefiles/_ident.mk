@@ -197,8 +197,7 @@ _IDENT_MAKEFILE_LIST := $(MAKEFILE_LIST)
 include $(wildcard $(_IDENT_MANIFEST_DEP))
 MAKEFILE_LIST := $(_IDENT_MAKEFILE_LIST)
 _ident_manifest_config = $(call _makefw_compile_config,CC,$(CFLAGS))
-_ident_dry_run = $(findstring n,$(filter-out --%,$(firstword $(MAKEFLAGS))))
-_ident_write_expected_config = $(if $(_ident_dry_run),,$(file >$(_IDENT_MANIFEST_DEP).expected,_MAKEFW_COMPILED_CONFIG_$(@F) := $(_ident_manifest_config)))
+_ident_write_expected_config = $(if $(_makefw_dry_run),,$(file >$(_IDENT_MANIFEST_DEP).expected,_MAKEFW_COMPILED_CONFIG_$(@F) := $(_ident_manifest_config)))
 $(_IDENT_MANIFEST_OBJ): $(_IDENT_MANIFEST_C) $(call _makefw_config_prerequisite,$(notdir $(_IDENT_MANIFEST_OBJ)),$(_ident_manifest_config)) | $(OBJDIR)
 ifdef PLATFORM_LINUX
 	@$(_ident_write_expected_config)$(CC) $(CFLAGS) -c -o "$@" "$<" && mv -f "$(_IDENT_MANIFEST_DEP).expected" "$(_IDENT_MANIFEST_DEP)"

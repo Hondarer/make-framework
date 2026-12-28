@@ -29,13 +29,6 @@ ifdef PLATFORM_WINDOWS
     TARGET := $(TARGET).exe
 endif
 
-# make での更新判定用ビルド ターゲット
-OUTPUT_ASSEMBLY := $(OUTPUT_DIR)/$(PROJECT_NAME).dll
-
-# ソース ファイルの検出 (obj/bin ディレクトリを除外)
-SOURCES := $(shell find . -type d \( -name obj -o -name bin \) -prune -o -name "*.cs" -print 2>/dev/null)
-PROJECT_FILE := $(wildcard *.csproj)
-
 .DEFAULT_GOAL := default
 
 .PHONY: default
@@ -45,16 +38,18 @@ default: build
 # dotnet build wrapper script (colorizes only warnings/errors)
 DOTNET_BUILD := $(WORKSPACE_DIR)/framework/makefw/bin_internal/dotnet_build.sh
 
-$(OUTPUT_ASSEMBLY): $(SOURCES) $(PROJECT_FILE)
-    # dotnet_build.sh 側にてビルド コマンドは echo される
-	@WARN_FILE="$(OUTPUT_DIR)/$(TARGET).warn" DOTNET="$(DOTNET)" "$(SHELL)" "$(DOTNET_BUILD)" -m:$(MAKEFW_MSBUILD_JOBS) -c $(CONFIG) -o $(OUTPUT_DIR)
-
 .PHONY: build _build_main
 build: _pre_build_hook _build_main _post_build_hook
 
 # 実際のビルド処理
 # Actual build process
-_build_main: $(OUTPUT_ASSEMBLY)
+# 毎回 dotnet build を実行し、作り直すかどうかは MSBuild の判断に任せる。構成の切り替え、参照する DLL の更新、
+# ソースの削除は、ファイルの更新時刻の比較では検出できないためである。変化がなければ DLL は書き換わらない。
+# パッケージの参照が変わったときに復元が必要なため、--no-restore は付けない。
+# see: https://learn.microsoft.com/en-us/visualstudio/msbuild/incremental-builds
+_build_main:
+    # dotnet_build.sh 側にてビルド コマンドは echo される
+	@WARN_FILE="$(OUTPUT_DIR)/$(TARGET).warn" DOTNET="$(DOTNET)" "$(SHELL)" "$(DOTNET_BUILD)" -m:$(MAKEFW_MSBUILD_JOBS) -c $(CONFIG) -o $(OUTPUT_DIR)
 
 .PHONY: show-exepath
 show-exepath:

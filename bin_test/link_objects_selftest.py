@@ -350,6 +350,27 @@ def check_long_command():
 
 
 
+def check_make_options(root):
+    """名前に n を含む make のオプションを、試し実行 (-n) と取り違えない。"""
+    for platform, kind in (("Linux", "exe"), ("Windows", "both")):
+        fixture = Fixture(root, platform, kind)
+        for options in (["-Oline"], ["-Onone"], ["-I", "include"]):
+            source = fixture.directory / "removed.c"
+            source.write_text(REMOVED, encoding="utf-8")
+            fixture.build(extra=options)
+            assert all(fixture.contains_removed()), f"{options} でソースの追加を反映しない"
+            source.unlink()
+            before = fixture.stamps()
+            fixture.build(extra=[*options, "-n"])
+            assert fixture.stamps() == before, f"{options} -n で成果物または保存一覧を更新"
+            fixture.build(extra=options)
+            assert not any(fixture.contains_removed()), f"{options} でソースの削除を反映しない"
+            stamps = fixture.stamps()
+            fixture.build(extra=options)
+            assert fixture.stamps() == stamps, f"{options} で不要な再リンク"
+    print("PASS: 名前に n を含む make のオプション")
+
+
 def check_link_configuration(root, platforms=("Linux", "Windows"), kinds=("exe", "static", "shared", "both")):
     for platform in platforms:
         for kind in kinds:
@@ -481,6 +502,9 @@ def main():
         empty_crt = root / "empty-crt"
         empty_crt.mkdir()
         check_empty_crt_switch(empty_crt)
+        options = root / "options"
+        options.mkdir()
+        check_make_options(options)
         configuration = root / "configuration"
         configuration.mkdir()
         check_link_configuration(configuration)
