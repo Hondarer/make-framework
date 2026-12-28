@@ -119,7 +119,8 @@ class ResourceCompileTest(unittest.TestCase):
         leaf = self.leaf()
         resource = self.path(leaf, "app.res")
         before = (resource.read_bytes(), resource.stat().st_mtime_ns)
-        leaf.write("values.h", "#error RC_FAILURE\n")
+        # 実際の rc.exe は、#error の文言を表示しない。読めないファイルの名前は表示する。
+        leaf.write("values.h", '#include "RC_FAILURE.h"\n')
         changed = leaf.changes(ok=False)
         self.assertIn("RC_FAILURE", leaf.output)
         self.assertEqual(changed, [])
