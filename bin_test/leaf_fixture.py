@@ -3,7 +3,7 @@
 Windows では、実際のツールでビルドする。
 Linux では、Linux の分岐を GCC でビルドするほか、Windows の分岐を偽のツールで動かす。
 偽のツールは、このファイルを `python3 leaf_fixture.py --tool <名前> <引数...>` の形で起動する。
-テスト用の環境変数 MAKEFW_FIXTURE_LOG のファイルに、起動したツールと引数を 1 行ずつ記録する。
+テスト用の環境変数 MAKEFW_FIXTURE_LOG のディレクトリに、起動したツールと引数を、起動ごとに 1 つのファイルで記録する。
 """
 
 import json
@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.stdout.reconfigure(encoding="utf-8")
 sys.stderr.reconfigure(encoding="utf-8")
@@ -31,8 +32,10 @@ BASH = shutil.which("bash") or "bash"
 def log_tool(name, args):
     log = os.environ.get("MAKEFW_FIXTURE_LOG")
     if log:
-        with open(log, "a", encoding="utf-8", newline="\n") as handle:
-            handle.write(json.dumps([name, *args], ensure_ascii=False) + "\n")
+        # make は複数のツールを同時に起動する。Windows では、1 つのファイルへ同時に追記すると記録が失われる場合がある。
+        # see: https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/open-wopen
+        path = Path(log) / f"{time.time_ns():020}-{os.getpid()}.json"
+        path.write_text(json.dumps([name, *args], ensure_ascii=False), encoding="utf-8")
 
 
 def option_values(args, name):
@@ -156,7 +159,8 @@ class Workspace:
         for name in ("makefiles", "bin_internal"):
             shutil.copytree(MAKEFW / name, self.home / name)
         self.write(".workspaceRoot", "")
-        self.log = self.root / "tools.log"
+        self.log = self.root / "tools-log"
+        self.log.mkdir()
         self.template = (self.home / "makefiles/__template.mk").read_text(encoding="utf-8")
         self.env = {key: value for key, value in os.environ.items()
                     if not key.startswith(("MAKEFW_", "GIT_")) and key not in
@@ -213,7 +217,8 @@ class Leaf:
 
     def make(self, *arguments, ok=True, jobs=("-j2",), env=None):
         """make を実行し、起動したツールの記録を self.tools に残す。"""
-        self.workspace.log.unlink(missing_ok=True)
+        for record in self.workspace.log.iterdir():
+            record.unlink()
         result = subprocess.run(
             ["make", "--no-print-directory", *jobs, *self.workspace.arguments, *arguments],
             cwd=self.directory, env={**self.workspace.env, **(env or {})},
@@ -221,8 +226,7 @@ class Leaf:
         self.output = result.stdout
         if (result.returncode == 0) != ok:
             raise AssertionError(f"make の終了コード: {result.returncode}\n{result.stdout}")
-        log = self.workspace.log
-        self.tools = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+        self.tools = [json.loads(record.read_text(encoding="utf-8")) for record in sorted(self.workspace.log.iterdir())]
         return self.output
 
     def snapshot(self):
