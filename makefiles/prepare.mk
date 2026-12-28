@@ -245,7 +245,11 @@ else ifdef PLATFORM_WINDOWS
         # CL_PATH is already obtained above, reuse it
         # 1. cl を link に置換する
         # 2. 可能なら 8.3 形式に変換
-        # 3. bash 実行向けに Unix パス形式へ変換
+        # 3. 区切りを / に変換 (C:/...)
+        # /c/... の形式にはしない。MSYS は、環境変数を子の make へ渡すときに /c/... を C:/... へ変換する。
+        # 末端で直接 make したときと、上位のディレクトリから make したときとでパスの表記が変わり、
+        # リンクの構成が変わったと判断して、毎回リンクし直すことになる。
+        # see: https://www.msys2.org/docs/filesystem-paths/
         # 短縮名が取得できない環境でも、後段でクォートして実行できるパスを保持する
         # 変換結果は再帰 make で不変なので、親が export した値を再利用して cygpath の起動を省く
         ifeq ($(origin MAKEFW_LINK_PATH), undefined)
@@ -254,12 +258,7 @@ else ifdef PLATFORM_WINDOWS
             ifeq ($(MAKEFW_LINK_PATH_SHORT),)
                 MAKEFW_LINK_PATH_SHORT := $(MAKEFW_LINK_PATH_WIN)
             endif
-            MAKEFW_LINK_PATH_UNIX := $(shell cygpath -u "$(MAKEFW_LINK_PATH_SHORT)" 2>/dev/null)
-            ifeq ($(MAKEFW_LINK_PATH_UNIX),)
-                MAKEFW_LINK_PATH := $(MAKEFW_LINK_PATH_SHORT)
-            else
-                MAKEFW_LINK_PATH := $(MAKEFW_LINK_PATH_UNIX)
-            endif
+            MAKEFW_LINK_PATH := $(subst \,/,$(MAKEFW_LINK_PATH_SHORT))
         endif
         export MAKEFW_LINK_PATH
         LD = $(MAKEFW_LINK_PATH)

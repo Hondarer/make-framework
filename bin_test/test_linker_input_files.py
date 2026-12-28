@@ -8,6 +8,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import unittest
@@ -18,7 +19,7 @@ sys.stderr.reconfigure(encoding="utf-8")
 # 埋め込み版 Python (._pth) はスクリプトのディレクトリを sys.path に入れないため、明示的に追加する。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from leaf_fixture import PLATFORMS, Leaf, Workspace
+from leaf_fixture import PLATFORMS, WINDOWS, Leaf, Workspace
 
 SOURCE = """#ifdef __GNUC__
 #define PUBLIC __attribute__((visibility("default")))
@@ -181,6 +182,38 @@ class LinkerInputTest(unittest.TestCase):
                 self.assert_relinked(leaf)
                 self.assertFalse(self.exported(leaf, "second"))
 
+    def test_make_from_leaf_and_parent_directory(self):
+        """末端の make と、上位のディレクトリからの make を交互に行っても、リンクし直さない。"""
+        for platform in PLATFORMS:
+            for name, kind in (("exe", "src"), ("both", "libsrc")):
+                with self.subTest(platform=platform, name=name):
+                    leaf = Leaf(self.workspace(platform), kind, name)
+                    leaf.write("sample.c", SOURCE + ("int main(void) { return first(); }\n" if kind == "src" else ""))
+                    leaf.write("makepart.mk", "LIB_TYPE := both\n")
+                    leaf.write("../makefile", leaf.workspace.template)
+                    leaf.make()
+                    self.assertEqual(leaf.changes("-C", ".."), [])
+                    self.assertEqual(leaf.changes(), [])
+                    # 上位のディレクトリからの make で作った成果物も、末端の make でリンクし直さない。
+                    artifact = self.artifact(leaf)
+                    artifact.unlink()
+                    leaf.make("-C", "..")
+                    self.assertTrue(artifact.is_file())
+                    self.assertEqual(leaf.changes(), [])
+
+    @unittest.skipUnless(WINDOWS, "[Windows] 実際の link.exe のパスを使うため")
+    def test_linker_path_without_short_name(self):
+        """8.3 形式の短縮名を取得できず、リンカーのパスが空白を含む場合も、リンクできる。"""
+        compiler = shutil.which("cl")
+        self.assertIn(" ", compiler)
+        argument = "MAKEFW_LINK_PATH_SHORT=" + str(Path(compiler).with_name("link.exe"))
+        leaf = Leaf(self.workspace("Windows"), "src", "exe")
+        leaf.write("main.c", "int main(void) { return 0; }\n")
+        leaf.write("../makefile", leaf.workspace.template)
+        leaf.make(argument)
+        subprocess.run([self.artifact(leaf)], check=True, timeout=60)
+        self.assertEqual(leaf.changes("-C", "..", argument), [])
+        self.assertEqual(leaf.changes(argument), [])
     def executable(self, setting):
         leaf = Leaf(self.workspace("Windows"), "src")
         leaf.write("main.c", "int main(void) { return 0; }\n")
