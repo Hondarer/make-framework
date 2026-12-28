@@ -44,18 +44,20 @@ LINK_INPUTS += $(RES_OUTPUTS)
 # 結果は <名前>.new.res に書き、前回の .res と内容が違うときだけ置き換える。内容が同じなら .res の
 # 更新時刻が変わらないため、make は .res に依存するリンクを行わない。失敗したときは、前回の .res を残す。
 # rc.exe の表示はファイルに受け、中身があるときだけ整形する。make のたびに PowerShell を起動しないためである。
+# 毎回動く処理なので、プロセスの起動を減らす。表示も同じシェルで行い、内容は 2 つのハッシュを 1 回で求めて比べる。
 # 引数: $(1)=インクルードの探索の指定
 define _makefw_compile_resource
-@echo "rc.exe $<"
-@res_new="$(@:.res=.new.res)"; res_log="$(@:.res=.rc.log)"; \
+@echo "rc.exe $<"; \
+res_new="$(@:.res=.new.res)"; res_log="$(@:.res=.rc.log)"; \
 MSYS_NO_PATHCONV=1 rc.exe /nologo $(RCFLAGS) $(1) /fo "$$res_new" $< > "$$res_log" 2>&1; \
 _rc=$$?; \
 if [ -s "$$res_log" ]; then \
     cat "$$res_log" | $(MAKEFW_POWERSHELL_COMMAND) -File "$(MSVC_OUTPUT_FILTER_SCRIPT)" -InputEncoding Ansi || [ "$$_rc" != 0 ] || _rc=1; \
 fi; \
-rm -f "$$res_log"; \
-if [ "$$_rc" != 0 ]; then rm -f "$$res_new"; exit "$$_rc"; fi; \
-if cmp -s "$$res_new" "$@"; then rm -f "$$res_new"; else mv -f "$$res_new" "$@"; fi
+if [ "$$_rc" != 0 ]; then rm -f "$$res_log" "$$res_new"; exit "$$_rc"; fi; \
+{ read -r hash_new _; read -r hash_old _; } <<< "$$(sha256sum "$$res_new" "$@" 2>/dev/null)"; \
+if [ -z "$$hash_new" ] || [ "$$hash_new" != "$$hash_old" ]; then mv -f "$$res_new" "$@" || exit 1; fi; \
+rm -f "$$res_log" "$$res_new"
 endef
 
 # .mc -> (mc.exe) ヘッダー / .rc / MSG00001.bin -> (rc.exe) .res

@@ -162,6 +162,50 @@ class BuildSignatureTest(unittest.TestCase):
         gitignore.unlink()
         self.assertNotEqual(before, self.signature("tested", "build")[0])
 
+    def test_links_and_nested_repository(self):
+        """リンク先が通常のファイルのリンクだけを調べる。登録の有無で扱いを変えない。"""
+        source = "app/tested/prod/libsrc"
+        links = {"valid.dat": "tested.c", "broken.dat": "missing.dat", "directory.dat": "nested"}
+        self.write(f"{source}/nested/value.dat", "value\n")
+        try:
+            for name, target in links.items():
+                (self.root / source / name).symlink_to(target, target_is_directory=target == "nested")
+        except OSError as error:
+            # see: https://docs.python.org/3/library/os.html#os.symlink
+            self.skipTest(f"シンボリック リンクを作れません: {error}")
+        inner = self.root / source / "inner"
+        inner.mkdir()
+        self.git("init", "-q", cwd=inner)
+        self.write(f"{source}/inner/inner.dat", "inner\n")
+        self.git("add", ".", cwd=inner)
+        self.git("commit", "-q", "-m", "inner", cwd=inner)
+        signatures = []
+        for registered in (False, True):
+            with self.subTest(registered=registered):
+                if registered:
+                    self.git("-c", "advice.addEmbeddedRepo=false", "add", ".")
+                signature, entries = self.signature("tested", "build")
+                signatures.append(signature)
+                self.assertIn(f"{source}/valid.dat", entries)
+                self.assertIn(f"{source}/nested/value.dat", entries)
+                for name in ("broken.dat", "directory.dat", "inner", "inner/", "inner/inner.dat"):
+                    self.assertNotIn(f"{source}/{name}", entries)
+        self.assertEqual(signatures[0], signatures[1])
+
+    def test_failure_of_hash_stops_signature(self):
+        """4 つに分けた sha256sum の 1 つだけが失敗しても、失敗を返し、一時ファイルを残さない。"""
+        temporary = self.outside / "temporary"
+        temporary.mkdir()
+        # 一覧にあるファイルの 1 つを、読む直前に消した状態を作る。
+        functions = self.write("functions.sh", 'xargs() { rm -f "$REMOVED_INPUT"; command xargs "$@"; }\n')
+        removed = self.write("app/tested/prod/libsrc/removed.dat", "removed\n")
+        self.env.update(BASH_ENV=functions.as_posix(), REMOVED_INPUT=removed.as_posix(),
+                        TMPDIR=temporary.as_posix())
+        result = self.run_signature("tested", "build")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("BUILD_SIGNATURE=", result.stdout)
+        self.assertEqual([], list(temporary.iterdir()))
+
     def test_submodule(self):
         """app がサブモジュールでも、その中のファイルを調べる。"""
         source = self.outside / "module"

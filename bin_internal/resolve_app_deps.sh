@@ -536,9 +536,9 @@ emit_signature() {
     local app
     local tmp_entries
     local tmp_paths
+    local tmp_git_list
+    local tmp_git_check
     local tmp_git_paths
-    local rel
-    local hash
     local digest
     local msvc_crt="${MSVC_CRT_SUBDIR:-}"
     local config="${CONFIG:-}"
@@ -575,47 +575,35 @@ emit_signature() {
     else
         assured=$(query_assured_active "$app_dir")
     fi
+    # Windows ではプロセスの起動が遅いため、mktemp は 1 回だけ使い、ほかの一時ファイルは接尾辞で分ける。
     tmp_entries=$(mktemp)
-    tmp_paths=$(mktemp)
-    tmp_git_paths=$(mktemp)
+    tmp_paths="$tmp_entries.paths"
+    tmp_git_list="$tmp_entries.git_list"
+    tmp_git_check="$tmp_entries.git_check"
+    tmp_git_paths="$tmp_entries.git_paths"
+    : > "$tmp_paths"
+    : > "$tmp_git_list"
 
     while IFS= read -r app; do
         if ! collect_signature_files "$app" "$mode" "$root_app" "$assured"; then
-            rm -f "$tmp_entries" "$tmp_paths" "$tmp_git_paths"
+            remove_signature_temporary_files
             return 1
         fi
     done < <(collect_app_closure "$root_app")
+    if ! select_git_signature_files; then
+        remove_signature_temporary_files
+        return 1
+    fi
 
     collect_makefw_signature_files
     if [[ -d "$APP_ROOT_DIR/$root_app/test" ]]; then
         collect_testfw_signature_files
     fi
 
-    # 収集した全ファイルを 1 回の sha256sum 起動で一括ハッシュする
-    # (xargs が引数長制限に応じて自動分割する)。
-    # sha256sum 出力 "<64桁hash>  <abspath>" を "<rel>\t<hash>" 形式へ変換する。
-    # Git の一覧にあるファイルの行には、末尾に印 (git) を加える。内容が同じでも、Git が無視する
-    # ファイルかどうかが変わると、行が変わる。makefw が作る .gitignore だけが消えた作業ツリーで、
-    # 引き込んだソースが無視されなくなったことを検出し、下のディレクトリの make で作り直すため。
-    LC_ALL=C sort -zu "$tmp_paths" "$tmp_git_paths" | xargs -0 sha256sum \
-        | GIT_PATHS="$tmp_git_paths" awk -v ws="$WORKSPACE_DIR/" '
-            BEGIN {
-                list = ENVIRON["GIT_PATHS"]
-                RS = "\0"
-                while ((getline path < list) > 0) listed[path] = 1
-                close(list)
-                RS = "\n"
-            }
-            {
-                hash = substr($0, 1, 64)
-                path = substr($0, 67)
-                mark = (path in listed) ? "\tgit" : ""
-                if (substr(path, 1, length(ws)) == ws) {
-                    path = substr(path, length(ws) + 1)
-                }
-                print path "\t" hash mark
-            }' >> "$tmp_entries"
-    rm -f "$tmp_paths" "$tmp_git_paths"
+    if ! hash_signature_files; then
+        remove_signature_temporary_files
+        return 1
+    fi
 
     {
         printf 'MODE\t%s\n' "$mode"
@@ -668,7 +656,63 @@ emit_signature() {
         printf 'LIBS=%s\n' "$libs"
     fi
     cat "$tmp_entries"
-    rm -f "$tmp_entries"
+    remove_signature_temporary_files
+}
+
+# emit_signature が作った一時ファイルを消す。名前は、すべて $tmp_entries に接尾辞を付けたもの。
+remove_signature_temporary_files() {
+    rm -f "$tmp_entries" "$tmp_entries".*
+}
+
+# 収集した全ファイルのハッシュを求め、"<rel>\t<hash>" の行を $tmp_entries へ書く。
+# Windows ではファイルを読む時間が大きいため、一覧を 4 つに分けて sha256sum を同時に実行する。
+# 行が混ざらないよう、出力は組ごとに別のファイルへ書く。行の順は、呼び出し側が並べ替える。
+# Git の一覧にあるファイルの行には、末尾に印 (git) を加える。内容が同じでも、Git が無視する
+# ファイルかどうかが変わると、行が変わる。makefw が作る .gitignore だけが消えた作業ツリーで、
+# 引き込んだソースが無視されなくなったことを検出し、下のディレクトリの make で作り直すため。
+hash_signature_files() {
+    local part
+    local pid
+    local failed=0
+    local -a pids=()
+
+    for part in 0 1 2 3; do
+        : > "$tmp_entries.list.$part"
+    done
+    LIST_PREFIX="$tmp_entries.list." awk '
+        BEGIN { RS = "\0"; ORS = "\0"; prefix = ENVIRON["LIST_PREFIX"] }
+        !seen[$0]++ { print > (prefix (n++ % 4)) }
+    ' "$tmp_paths" "$tmp_git_paths" || return 1
+
+    for part in 0 1 2 3; do
+        xargs -0 -r sha256sum < "$tmp_entries.list.$part" > "$tmp_entries.hash.$part" &
+        pids+=("$!")
+    done
+    for pid in "${pids[@]}"; do
+        wait "$pid" || failed=1
+    done
+    if [[ "$failed" -ne 0 ]]; then
+        return 1
+    fi
+
+    # sha256sum の出力 "<64桁hash>  <abspath>" を変換する。
+    GIT_PATHS="$tmp_git_paths" awk -v ws="$WORKSPACE_DIR/" '
+        BEGIN {
+            list = ENVIRON["GIT_PATHS"]
+            RS = "\0"
+            while ((getline path < list) > 0) listed[path] = 1
+            close(list)
+            RS = "\n"
+        }
+        {
+            hash = substr($0, 1, 64)
+            path = substr($0, 67)
+            mark = (path in listed) ? "\tgit" : ""
+            if (substr(path, 1, length(ws)) == ws) {
+                path = substr(path, length(ws) + 1)
+            }
+            print path "\t" hash mark
+        }' "$tmp_entries".hash.[0-3] > "$tmp_entries"
 }
 
 is_signature_file() {
@@ -879,29 +923,72 @@ collect_tree_signature_files() {
 collect_git_signature_files() {
     local app="$1"
     local app_path="$2"
-    local list
-    local rel
-    local has_makefile=0
     shift 2
 
-    list=$(mktemp)
-    if git -C "$app_path" ls-files -z --cached --others --exclude-standard -- "$@" > "$list" 2>/dev/null; then
-        # read は通常のファイルからまとめて読む。パイプから読むと 1 文字ずつの読み取りになり、遅い。
-        while IFS= read -r -d '' rel; do
-            if [[ "$rel" == "makefile" ]]; then
-                has_makefile=1
-            fi
-            if [[ -f "$app_path/$rel" ]]; then
-                printf '%s\0' "$app_path/$rel"
-            fi
-        done < "$list" >> "$tmp_git_paths"
-    fi
-    rm -f "$list"
-
-    if [[ "$has_makefile" -eq 0 ]]; then
+    # app の見出しに続けて、Git の一覧を書く。選別は select_git_signature_files がまとめて行う。
+    printf '@ %s\t%s\0' "$app" "$app_path" >> "$tmp_git_list"
+    if ! git -C "$app_path" ls-files -z -t -s --cached --others --deleted --exclude-standard -- "$@" \
+            >> "$tmp_git_list" 2>/dev/null; then
         echo "Warning: Git cannot list the files of app/${app}." >&2
         return 1
     fi
+}
+
+# collect_git_signature_files が集めた一覧から、調べるファイルを選んで $tmp_git_paths へ書く。
+# Windows では、bash でファイルを 1 個ずつ調べると遅いため、awk でまとめて選ぶ。
+# Git は、登録済みのファイルを「印 モード ハッシュ 段階<タブ>パス」、未追跡のファイルを「? パス」で返す。
+#   - 印が R の行は、登録済みで作業ツリーにないファイルを示す。
+#   - モードは、120000 がシンボリック リンク、160000 がサブモジュールを示す。
+# リンク先の有無は Git では分からないため、リンクと未追跡のファイルだけを、後で 1 個ずつ調べる。
+select_git_signature_files() {
+    local path
+
+    : > "$tmp_git_check"
+    GIT_CHECK="$tmp_git_check" awk '
+        BEGIN { RS = "\0"; ORS = "\0"; check = ENVIRON["GIT_CHECK"] }
+        /^@ / {
+            tab = index($0, "\t")
+            app = substr($0, 3, tab - 3)
+            prefix = substr($0, tab + 1) "/"
+            apps[++app_count] = app
+            next
+        }
+        {
+            tag = substr($0, 1, 1)
+            if (tag == "?") {
+                mode = "?"
+                path = substr($0, 3)
+            } else {
+                mode = substr($0, 3, 6)
+                path = substr($0, index($0, "\t") + 1)
+            }
+            if (path == "makefile") found[app] = 1
+            path = prefix path
+            if (tag == "R") { removed[path] = 1; next }
+            if (mode == "160000") next
+            paths[++n] = path
+            modes[n] = mode
+        }
+        END {
+            for (i = 1; i <= app_count; i++) {
+                if (!(apps[i] in found)) {
+                    printf "Warning: Git cannot list the files of app/%s.\n", apps[i] > "/dev/stderr"
+                    exit 1
+                }
+            }
+            for (i = 1; i <= n; i++) {
+                if (paths[i] in removed) continue
+                if (modes[i] == "120000" || modes[i] == "?") print paths[i] > check
+                else print paths[i]
+            }
+        }' "$tmp_git_list" > "$tmp_git_paths" || return 1
+
+    # read は通常のファイルからまとめて読む。パイプから読むと 1 文字ずつの読み取りになり、遅い。
+    while IFS= read -r -d '' path; do
+        if [[ -f "$path" ]]; then
+            printf '%s\0' "$path"
+        fi
+    done < "$tmp_git_check" >> "$tmp_git_paths"
 }
 
 # 署名には、次の 2 種類のファイルを加える。
