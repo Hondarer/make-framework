@@ -172,7 +172,7 @@ class BuildSignatureTest(unittest.TestCase):
                 (self.root / source / name).symlink_to(target, target_is_directory=target == "nested")
         except OSError as error:
             # see: https://docs.python.org/3/library/os.html#os.symlink
-            self.skipTest(f"シンボリック リンクを作れません: {error}")
+            self.skipTest(f"[Privilege] シンボリック リンクを作れません: {error}")
         inner = self.root / source / "inner"
         inner.mkdir()
         self.git("init", "-q", cwd=inner)
