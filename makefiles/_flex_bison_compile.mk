@@ -18,7 +18,7 @@
 #
 # 前提: _collect_srcs.mk (SRCS_L / SRCS_Y)、_flags.mk (OBJDIR / GENDIR)、
 # _compile_conditions.mk (条件の記録と比較) の後、
-# Windows では _msvc_compile.mk (_run_msvc_compile) の後に include する。
+# Windows では _msvc_compile.mk (_makefw_msvc_batches) の後に include する。
 
 BISON ?= bison
 FLEX ?= flex
@@ -135,7 +135,7 @@ endef
 endif # PLATFORM_LINUX
 
 # Windows: SRCS_C 由来の MSVC 一括コンパイル (_msvc_compile.mk) と同じ機構
-# (_run_msvc_compile) を GENDIR のソースにも適用する。cl.exe は /Fo にディレクトリを
+# (_makefw_msvc_batches) を GENDIR のソースにも適用する。cl.exe は /Fo にディレクトリを
 # 指定すればソース側のサブディレクトリを問わず基底ファイル名で .obj を出力するため、
 # gen/ 配下のソースをそのまま渡せる。
 ifdef PLATFORM_WINDOWS
@@ -143,20 +143,22 @@ MAKEFW_FLEXBISON_WARN_SUPPRESS := /wd4702
 
 # ほかのソースと同じ判定 (ファイルの変化と、作ったときの条件) で、変化のあるソースだけをコンパイルする。
 # ソースの一覧と条件のファイルはターゲットの名前から作るため、指定の違う 2 種類のソースを
-# 別のターゲットに分ける。
+# 別のターゲットに分ける。それぞれを、ほかのソースと同じ関数 (_makefw_msvc_batches) で組に分ける。
 _MAKEFW_GENERATED_TOOL_FLAGS = $(CFLAGS) /I. /I$(GENDIR) $(MAKEFW_FLEXBISON_WARN_SUPPRESS)
 _MAKEFW_GENERATED_EXTRA_FLAGS = $(CFLAGS) /I. /I$(GENDIR)
-# 引数: $(1)=生成したソースの一覧、$(2)=指定
-_makefw_dirty_generated_srcs = $(filter $(call _find_dirty_srcs,$(1),$(OBJDIR)) $(call _makefw_config_changed_srcs,$(1),$(call _makefw_compile_config,CC,$(2))),$(1))
-_makefw_compile_generated_srcs = $(call _run_msvc_compile,$(CC),$(2),$(OBJDIR),$(call _makefw_dirty_generated_srcs,$(1),$(2)),,$(call _makefw_compile_config,CC,$(2)))
+_MAKEFW_GENERATED_TOOL_CONFIG = $(call _makefw_compile_config,CC,$(_MAKEFW_GENERATED_TOOL_FLAGS))
+_MAKEFW_GENERATED_EXTRA_CONFIG = $(call _makefw_compile_config,CC,$(_MAKEFW_GENERATED_EXTRA_FLAGS))
+# 引数: $(1)=生成したソースの一覧、$(2)=作ったときの条件
+_makefw_dirty_generated_srcs = $(filter $(call _find_dirty_srcs,$(1),$(OBJDIR)) $(call _makefw_config_changed_srcs,$(1),$(2)),$(1))
+_MAKEFW_GENERATED_TOOL_DIRTY_EXPR = $(call _makefw_dirty_generated_srcs,$(GEN_TAB_C) $(GEN_LEX_C),$(_MAKEFW_GENERATED_TOOL_CONFIG))
+_MAKEFW_GENERATED_EXTRA_DIRTY_EXPR = $(call _makefw_dirty_generated_srcs,$(GENDIR_EXTRA_C),$(_MAKEFW_GENERATED_EXTRA_CONFIG))
+_MAKEFW_GENERATED_TOOL_DIRTY = $(call _makefw_eval_once,_MAKEFW_GENERATED_TOOL_DIRTY_CACHE,_MAKEFW_GENERATED_TOOL_DIRTY_EXPR)
+_MAKEFW_GENERATED_EXTRA_DIRTY = $(call _makefw_eval_once,_MAKEFW_GENERATED_EXTRA_DIRTY_CACHE,_MAKEFW_GENERATED_EXTRA_DIRTY_EXPR)
 
-.PHONY: _flex_bison_msvc_compile _generated_extra_msvc_compile
 _msvc_compile: _flex_bison_msvc_compile _generated_extra_msvc_compile
-_flex_bison_msvc_compile _generated_extra_msvc_compile: $(GENDIR_C) $(GEN_TAB_H) | $(OBJDIR) $(OUTPUT_DIR)
-_flex_bison_msvc_compile:
-	$(call _makefw_compile_generated_srcs,$(GEN_TAB_C) $(GEN_LEX_C),$(_MAKEFW_GENERATED_TOOL_FLAGS))
-_generated_extra_msvc_compile:
-	$(call _makefw_compile_generated_srcs,$(GENDIR_EXTRA_C),$(_MAKEFW_GENERATED_EXTRA_FLAGS))
+$(call _makefw_msvc_batches,_flex_bison_msvc_compile,$(GEN_TAB_C) $(GEN_LEX_C),_MAKEFW_GENERATED_TOOL_DIRTY,CC,_MAKEFW_GENERATED_TOOL_FLAGS,_MAKEFW_GENERATED_TOOL_CONFIG)
+$(call _makefw_msvc_batches,_generated_extra_msvc_compile,$(GENDIR_EXTRA_C),_MAKEFW_GENERATED_EXTRA_DIRTY,CC,_MAKEFW_GENERATED_EXTRA_FLAGS,_MAKEFW_GENERATED_EXTRA_CONFIG)
+$(_MAKEFW_BATCH_TARGETS__flex_bison_msvc_compile) $(_MAKEFW_BATCH_TARGETS__generated_extra_msvc_compile): $(GENDIR_C) $(GEN_TAB_H) | $(OBJDIR) $(OUTPUT_DIR)
 
 # SRCS_C / SRCS_CPP 由来の一括コンパイルを、生成ソースとヘッダーの生成の後に行う。
 # 一括コンパイルは obj ごとの規則を経由しないため、makepart.mk が obj へ付けた
@@ -165,7 +167,7 @@ _generated_extra_msvc_compile:
 # ソースのコンパイルが失敗する (並列の make では、生成が先に終わるかどうかで結果が変わる)。
 # 生成物の更新でソースの再コンパイルを引き起こさないよう、order-only にする
 # (再コンパイルの要否は、一括コンパイルの側が /sourceDependencies で判定する)。
-_msvc_compile_c_normal _msvc_compile_c_test _msvc_compile_cpp_normal _msvc_compile_cpp_test: | $(GENDIR_C) $(GEN_TAB_H)
+$(_MAKEFW_MSVC_COMPILE_TARGETS): | $(GENDIR_C) $(GEN_TAB_H)
 endif # PLATFORM_WINDOWS
 
 endif # GENDIR_C

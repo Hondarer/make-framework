@@ -13,9 +13,16 @@
 #       -Compiler "cl" -Flags "/EHsc /MP /FS" -ObjDir "obj/md" `
 #       -Sources "foo.c bar.c baz.c" [-ExtraFlags "-D_IN_TEST_SRC"] [-ConditionFile "obj/md/target.condition"]
 #
+# ソースを組に分けて同時にコンパイルするとき (makefiles/_msvc_compile.mk)
+# - 組の前に 1 回だけ、すべてのソースの一覧 (-SourcesFile)、-PreparePch、-PchPlanFile を渡す。
+#   必要な PCH をすべて作り、どのソースがどの PCH を使うかを、-PchPlanFile (計画) に書く。
+# - 組ごとの呼び出しは、-PreparePch を付けずに同じ -PchPlanFile を渡す。計画のとおりにコンパイルし、
+#   PCH の作成も、作り直しの判断もしない。計画がない場合と、計画にないソースがある場合は、失敗にする。
+#
 # 更新時刻と、作ったときの条件
 # - .obj と .d の更新時刻は、コンパイルを始めた時刻にそろえる。コンパイルの途中で変わったヘッダーを、
 #   次の make で見つけるためである。PCH を使う .obj は、PCH の時刻との新しいほうにする。
+#   組に分けたときは、-PreparePch の処理を始めた時刻にそろえる。
 # - コンパイルの直前に .obj と .d を削除し、.obj ができたソースだけに .d を書く。
 # - .d の末尾に、make が求めた条件 (-ConditionFile) を変数の定義として書く (makefiles/_compile_conditions.mk)。
 
@@ -32,6 +39,9 @@ param(
     [string]$PchRoot = "",
     [switch]$PchCreation,
     [string]$ConditionFile = "",
+    [string]$SourcesFile = "",
+    [string]$PchPlanFile = "",
+    [switch]$PreparePch,
     # -ConditionFile の内容と、始めた時刻 (UTC の Ticks)。このスクリプトが自分を呼び直すときに渡す。
     [string]$Condition = "",
     [long]$StartedTicks = 0
@@ -44,7 +54,11 @@ param(
 $consoleOutputEncoding = Get-ConsoleOutputEncoding
 $utf8NoBom = Get-Utf8NoBomEncoding
 
+# 前回の計画を、今回の計画と誤認しない。
+if ($PreparePch -and (Test-Path -LiteralPath $PchPlanFile)) { Remove-Item -LiteralPath $PchPlanFile -Force -ErrorAction Stop }
+
 # 単一の実在パス、または空白を含む項目を引用したソース一覧を受け取る。
+if ($SourcesFile -ne '') { $Sources = [IO.File]::ReadAllText([IO.Path]::Combine((Get-Location).Path, $SourcesFile)).Trim() }
 if ([string]::IsNullOrWhiteSpace($Sources)) {
     exit 0
 }
@@ -64,6 +78,15 @@ if (-not (Test-Path $ObjDir)) {
     New-Item -ItemType Directory -Path $ObjDir -Force | Out-Null
 }
 
+$plan = $null
+if ($PchPlanFile -ne '' -and -not $PreparePch) {
+    if (-not (Test-Path -LiteralPath $PchPlanFile)) {
+        [Console]::Error.WriteLine("ERROR: PCH plan is missing: $PchPlanFile")
+        exit 1
+    }
+    $plan = Get-Content -LiteralPath $PchPlanFile -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    $StartedTicks = $plan.StartedTicks
+}
 # 始めた時刻は、PCH が最新かどうかを調べるより前に測る。
 if ($StartedTicks -eq 0 -and -not $DryRun) { $StartedTicks = Get-MsvcStartedTicks $ObjDir }
 # make の file 関数は、Windows では改行を CRLF で書く。
@@ -73,78 +96,99 @@ if ($ConditionFile -ne '') { $Condition = [IO.File]::ReadAllText([IO.Path]::Comb
 # 作成元も実際のソースとしてコンパイルし、その .obj を従来どおりリンクする。
 # /Yu は指定ヘッダーまでの前処理を置き換えるため、接頭辞が一致する群だけに使う。
 # see: https://learn.microsoft.com/en-us/cpp/build/reference/yu-use-precompiled-header-file
-if (-not $DisablePch -and -not $DryRun -and $env:MAKEFW_MSVC_PCH -ne '0' -and
-    "$Flags $ExtraFlags $env:CL $env:_CL_" -notmatch '(?i)(?:^|\s)[/-](?:Y|Z7)') {
-    $groups = @(Get-MsvcPchGroups $sourceList)
-    $plainSources = @()
-    $canonicalFlags = ConvertTo-MsvcPchFlags $Flags
-    $pchFlags = [regex]::Replace($canonicalFlags, '(?i)(?:^|\s)/MP\d*\b', ' ')
+$usePch = $env:MAKEFW_MSVC_PCH -ne '0' -and "$Flags $ExtraFlags $env:CL $env:_CL_" -notmatch '(?i)(?:^|\s)[/-](?:Y|Z7)'
+if (-not $DisablePch -and -not $DryRun -and ($usePch -or $PchPlanFile -ne '')) {
     $sharedObjDir = $ObjDir
     if ($PchRoot -ne '') { $sharedObjDir = [IO.Path]::Combine($PchRoot, $ObjDir) }
     $sharedObjDir = [IO.Path]::GetFullPath([IO.Path]::Combine((Get-Location).Path, $sharedObjDir))
     [IO.Directory]::CreateDirectory($sharedObjDir) | Out-Null
-    $parallelism = 1
-    if ($Flags -match '(?i)/MP(\d+)') { $parallelism = [int]$Matches[1] }
-    foreach ($group in $groups) {
-        $common = @{ Compiler = $Compiler; Flags = $Flags; ObjDir = $ObjDir
-                     ExtraFlags = $ExtraFlags; WorkspaceDir = $WorkspaceDir; DisablePch = $true; Condition = $Condition }
-        if ($group.Prefix.Count -eq 0) {
-            $plainSources += $group.Sources
-            continue
+    $common = @{ Compiler = $Compiler; ObjDir = $ObjDir; WorkspaceDir = $WorkspaceDir; DisablePch = $true; Condition = $Condition }
+    if (-not $plan) {
+        # Parts: 同じ指定でコンパイルするソース。Done: PCH の作成と同時にコンパイルを終えたソース。
+        $plan = [pscustomobject]@{ StartedTicks = $StartedTicks; Parts = @(); Done = @() }
+        $groups = @(if ($usePch) { Get-MsvcPchGroups $sourceList })
+        $plainSources = @(if (-not $usePch) { $sourceList })
+        $canonicalFlags = ConvertTo-MsvcPchFlags $Flags
+        $pchFlags = [regex]::Replace($canonicalFlags, '(?i)(?:^|\s)/MP\d*\b', ' ')
+        $parallelism = 1
+        if ($Flags -match '(?i)/MP(\d+)') { $parallelism = [int]$Matches[1] }
+        foreach ($group in $groups) {
+            if ($group.Prefix.Count -eq 0) {
+                $plainSources += $group.Sources
+                continue
+            }
+            $context = ''
+            if (@($group.Prefix | Where-Object { $_.StartsWith('"') }).Count) {
+                $context = Split-Path (Resolve-Path -LiteralPath $group.Sources[0]).Path
+            }
+            if ("$Flags $ExtraFlags $env:CL $env:_CL_" -match '(?i)(?:^|\s)[/-]FI') {
+                $context += '|' + (Split-Path (Resolve-Path -LiteralPath $group.Sources[0]).Path) + '|' + (Get-Location).Path
+            }
+            $compilerPath = (Get-Command $Compiler -ErrorAction Stop).Source
+            $identity = "$compilerPath|$([IO.File]::GetLastWriteTimeUtc($compilerPath).Ticks)|$($group.Language)|$pchFlags|$ExtraFlags|$context|$($group.Prefix -join '|')|$env:CL|$env:_CL_|$env:INCLUDE"
+            $sha = [Security.Cryptography.SHA256]::Create()
+            try { $hash = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($identity))).Replace('-', '').Substring(0, 16) }
+            finally { $sha.Dispose() }
+            $pch = (Join-Path $sharedObjDir "auto_$hash.pch").Replace('\', '/')
+            if (Test-Path -LiteralPath "$pch.disabled") { $plainSources += $group.Sources; continue }
+            if ($group.Sources.Count -lt (2 * $parallelism) -and -not (Test-Path -LiteralPath $pch)) {
+                $plainSources += $group.Sources
+                continue
+            }
+            $header = $group.Prefix[-1].Substring(1, $group.Prefix[-1].Length - 2)
+            # 作成元だけを通常コンパイルし直しても、利用側に未解決の PCH 参照を残さない。
+            # /Z7 はデバッグ情報を作成元 .obj に置くため、自動 PCH の対象から除く。
+            # see: https://learn.microsoft.com/en-us/cpp/build/reference/yl-inject-pch-reference-for-debug-library
+            $create = $common.Clone()
+            $create.Flags = $pchFlags
+            $create.ExtraFlags = "$ExtraFlags /Yl- /Yc`"$header`" /Fp`"$pch`""
+            $dependency = ''
+            # PCH を作り直さずに作成元のソースだけをコンパイルする場合の指定。{0} はヘッダーの名前になる。
+            $use = $common.Clone()
+            $use.Flags = $canonicalFlags
+            $use.ExtraFlags = "$ExtraFlags /Yl- /Yu`"{0}`" /Fp`"$pch`""
+            $use.StartedTicks = $StartedTicks
+            $created = Invoke-MsvcPchMake -Pch $pch -Source $group.Sources[0] -CompileParameters $create -CompileScript $PSCommandPath `
+                -Prefix $group.Prefix -DependencyPath ([ref]$dependency) -SourceList $group.Sources -UseParameters $use
+            if ($created -and $created.ExitCode) { exit $created.ExitCode }
+            if (Test-Path -LiteralPath "$pch.disabled") { $plainSources += $group.Sources; continue }
+            $doneSources = @($group.Sources | Where-Object {
+                $objectPath = Get-MsvcObjectPath $ObjDir $_
+                $created -and $created.Source -eq (Resolve-Path -LiteralPath $_).Path -and $created.Object -eq $objectPath -and
+                    (Test-Path -LiteralPath $objectPath) -and
+                    (Test-Path -LiteralPath ([IO.Path]::ChangeExtension($objectPath, '.d'))) -and
+                    (Test-Path -LiteralPath (Join-Path $ObjDir ([IO.Path]::GetFileName($_) + '.json')))
+            })
+            $plan.Done += $doneSources
+            $plan.Parts += [pscustomobject]@{
+                Flags = $canonicalFlags
+                ExtraFlags = $use.ExtraFlags.Replace('{0}', (Get-MsvcPchHeader $dependency))
+                Dependency = $dependency
+                Sources = @($group.Sources | Where-Object { $doneSources -notcontains $_ })
+            }
         }
-        $context = ''
-        if (@($group.Prefix | Where-Object { $_.StartsWith('"') }).Count) {
-            $context = Split-Path (Resolve-Path -LiteralPath $group.Sources[0]).Path
+        $plan.Parts += [pscustomobject]@{ Flags = $Flags; ExtraFlags = $ExtraFlags; Dependency = ''; Sources = $plainSources }
+        if ($PreparePch) {
+            [IO.File]::WriteAllText([IO.Path]::Combine((Get-Location).Path, $PchPlanFile), ($plan | ConvertTo-Json -Depth 5), $utf8NoBom)
+            exit 0
         }
-        if ("$Flags $ExtraFlags $env:CL $env:_CL_" -match '(?i)(?:^|\s)[/-]FI') {
-            $context += '|' + (Split-Path (Resolve-Path -LiteralPath $group.Sources[0]).Path) + '|' + (Get-Location).Path
-        }
-        $compilerPath = (Get-Command $Compiler -ErrorAction Stop).Source
-        $identity = "$compilerPath|$([IO.File]::GetLastWriteTimeUtc($compilerPath).Ticks)|$($group.Language)|$pchFlags|$ExtraFlags|$context|$($group.Prefix -join '|')|$env:CL|$env:_CL_|$env:INCLUDE"
-        $sha = [Security.Cryptography.SHA256]::Create()
-        try { $hash = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($identity))).Replace('-', '').Substring(0, 16) }
-        finally { $sha.Dispose() }
-        $pch = (Join-Path $sharedObjDir "auto_$hash.pch").Replace('\', '/')
-        if (Test-Path -LiteralPath "$pch.disabled") { $plainSources += $group.Sources; continue }
-        if ($group.Sources.Count -lt (2 * $parallelism) -and -not (Test-Path -LiteralPath $pch)) {
-            $plainSources += $group.Sources
-            continue
-        }
-        $header = $group.Prefix[-1].Substring(1, $group.Prefix[-1].Length - 2)
-        $common.Flags = $pchFlags
-        # 作成元だけを通常コンパイルし直しても、利用側に未解決の PCH 参照を残さない。
-        # /Z7 はデバッグ情報を作成元 .obj に置くため、自動 PCH の対象から除く。
-        # see: https://learn.microsoft.com/en-us/cpp/build/reference/yl-inject-pch-reference-for-debug-library
-        $common.ExtraFlags = "$ExtraFlags /Yl- /Yc`"$header`" /Fp`"$pch`""
-        $dependency = ''
-        # PCH を作り直さずに作成元のソースだけをコンパイルする場合の指定。{0} はヘッダーの名前になる。
-        $use = $common.Clone()
-        $use.Flags = $canonicalFlags
-        $use.ExtraFlags = "$ExtraFlags /Yl- /Yu`"{0}`" /Fp`"$pch`""
-        $use.StartedTicks = $StartedTicks
-        $created = Invoke-MsvcPchMake -Pch $pch -Source $group.Sources[0] -CompileParameters $common -CompileScript $PSCommandPath `
-            -Prefix $group.Prefix -DependencyPath ([ref]$dependency) -SourceList $group.Sources -UseParameters $use
-        if ($created -and $created.ExitCode) { exit $created.ExitCode }
-        if (Test-Path -LiteralPath "$pch.disabled") { $plainSources += $group.Sources; continue }
-        $common = $use
-        $common.ExtraFlags = $use.ExtraFlags.Replace('{0}', (Get-MsvcPchHeader $dependency))
-        $remainingSources = @($group.Sources | Where-Object {
-            $sourcePath = (Resolve-Path -LiteralPath $_).Path
-            $objectPath = [IO.Path]::GetFullPath((Join-Path $ObjDir ([IO.Path]::GetFileNameWithoutExtension($_) + '.obj')))
-            -not ($created -and $created.Source -eq $sourcePath -and $created.Object -eq $objectPath -and
-                (Test-Path -LiteralPath $objectPath) -and
-                (Test-Path -LiteralPath ([IO.Path]::ChangeExtension($objectPath, '.d'))) -and
-                (Test-Path -LiteralPath (Join-Path $ObjDir ([IO.Path]::GetFileName($_) + '.json'))))
-        })
-        if (-not $remainingSources.Count) { continue }
-        $remaining = ($remainingSources | ForEach-Object { '"{0}"' -f $_ }) -join ' '
-        & $PSCommandPath @common -Sources $remaining -PchDependencyFile $dependency
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
-    if ($plainSources.Count) {
-        & $PSCommandPath -Compiler $Compiler -Flags $Flags -ObjDir $ObjDir -ExtraFlags $ExtraFlags `
-            -WorkspaceDir $WorkspaceDir -DisablePch -Condition $Condition -StartedTicks $StartedTicks `
-            -Sources (($plainSources | ForEach-Object { '"{0}"' -f $_ }) -join ' ')
+    $planned = @($plan.Done) + @($plan.Parts | ForEach-Object { $_.Sources })
+    $unknown = @($sourceList | Where-Object { $planned -notcontains $_ })
+    if ($unknown.Count) {
+        [Console]::Error.WriteLine("ERROR: Sources are not in the PCH plan ${PchPlanFile}: $($unknown -join ' ')")
+        exit 1
+    }
+    $creators = Get-MsvcPchCreators $sharedObjDir
+    foreach ($part in $plan.Parts) {
+        $partSources = @($part.Sources | Where-Object { $sourceList -contains $_ })
+        if (-not $partSources.Count) { continue }
+        $use = $common.Clone()
+        $use.Flags = $part.Flags
+        $use.ExtraFlags = $part.ExtraFlags
+        $use.StartedTicks = $StartedTicks
+        Invoke-MsvcCompilePart -CompileScript $PSCommandPath -Parameters $use -SourceList $partSources `
+            -DependencyPath $part.Dependency -Creators $creators
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
     exit 0
@@ -190,7 +234,7 @@ if ($DryRun) {
 # 前回の JSON を今回の成功した依存情報と誤認しない。
 # .obj と .d も削除し、失敗したソースに、前回の .obj と条件を残さない。
 # PCH の作成元の .obj は、ほかのディレクトリの処理が有無を調べるため、PCH ごとの排他の中でだけ
-# ここを通る (_msvc_pch.ps1)。
+# ここを通る (_msvc_pch.ps1 の Invoke-MsvcPchMake と Invoke-MsvcCompilePart)。
 foreach ($src in $sourceList) {
     $stem = [IO.Path]::GetFileNameWithoutExtension($src)
     foreach ($name in ([IO.Path]::GetFileName($src) + '.json'), "$stem.d", "$stem.obj") {

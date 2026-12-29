@@ -13,7 +13,7 @@ CXXFLAGS += $(MAKEFW_CL_MPFLAG)
 # MSVC コンパイル スクリプトのパス
 MSVC_COMPILE_SCRIPT := $(MAKEFW_HOME)/bin_internal/msvc_compile.ps1
 
-# 1 回の cl.exe に渡すソース本数の上限。
+# 1 回の cl.exe に渡すソース本数の上限。make は、この本数ごとの組を同時に進める。
 # 大きな C/C++ ソース群を 1 プロセスへ渡すと、/MP の子プロセスごとの
 # メモリ・スタック使用量が増え、Windows の多コア環境でビルドが不安定になる。
 # 文字数上限も併用するため、長いパスのワークスペースでも安全側に分割される。
@@ -91,15 +91,54 @@ MSVC_CXXFLAGS = $(filter-out /Fd:%,$(CXXFLAGS)) /Fd:$(MSVC_PDB)
 MSVC_CFLAGS_TEST = $(filter-out /Fd:%,$(CFLAGS_TEST)) /Fd:$(MSVC_PDB)
 MSVC_CXXFLAGS_TEST = $(filter-out /Fd:%,$(CXXFLAGS_TEST)) /Fd:$(MSVC_PDB)
 
-# MSVC コンパイル ターゲット
-.PHONY: _msvc_compile _msvc_compile_c_normal _msvc_compile_c_test _msvc_compile_cpp_normal _msvc_compile_cpp_test
+# ソースの組
+# ディレクトリのソースを MAKEFW_MSVC_SOURCES_PER_BATCH 個ずつの組に分け、組ごとのターゲットを作る。
+# make -j の空いた枠で、複数の組を同時に進める。
+# 組の数は、makefile を読むときに、ディレクトリのすべてのソースの数から決める。コンパイルするソースは
+# レシピの展開時に決まるため、各組は、その一覧から自分の番号の範囲を取り出す。余った組は何も起動しない。
+# 最後の組は、残りをすべて受け持つ。
+# Split the sources into batches; make runs the batches of a directory in parallel.
 
-_msvc_compile: _msvc_compile_c_normal _msvc_compile_c_test _msvc_compile_cpp_normal _msvc_compile_cpp_test
+# 組の大きさ。正の整数でないときは空にし、1 つの組にまとめる。エラーは、組のレシピが表示する。
+_makefw_without_digits = $(subst 0,,$(subst 1,,$(subst 2,,$(subst 3,,$(subst 4,,$(subst 5,,$(subst 6,,$(subst 7,,$(subst 8,,$(subst 9,,$(1)))))))))))
+_MAKEFW_BATCH_SIZE := $(if $(call _makefw_without_digits,$(MAKEFW_MSVC_SOURCES_PER_BATCH))$(filter-out 1,$(words $(MAKEFW_MSVC_SOURCES_PER_BATCH))),,$(if $(subst 0,,$(MAKEFW_MSVC_SOURCES_PER_BATCH)),$(strip $(MAKEFW_MSVC_SOURCES_PER_BATCH))))
 
-# ソース本数とコマンド文字数の上限で分割して MSVC コンパイルを実行するヘルパー
-# 引数: compiler, flags, objdir, sources, extra_flags (optional), 作ったときの条件
+# 一覧から、先頭の 1 組を除く。引数: $(1)=ソースの一覧
+_makefw_drop_batch = $(wordlist $(_MAKEFW_BATCH_SIZE),$(words $(1)),$(wordlist 2,$(words $(1)),$(1)))
+# 組の番号の一覧 (1 2 3 ...)。ソースがなくても 1 組にする。引数: $(1)=ソースの一覧
+_makefw_batch_numbers = $(or $(if $(_MAKEFW_BATCH_SIZE),$(strip $(call _makefw_count_batches,$(1)))),1)
+_makefw_count_batches = $(if $(strip $(1)),$(words $(2) x) $(call _makefw_count_batches,$(call _makefw_drop_batch,$(1)),$(2) x))
+# 組が受け持つソース。引数: $(1)=コンパイルするソースの一覧、$(2)=組の番号、$(3)=組の番号の一覧
+_makefw_batch_srcs = $(if $(filter $(2),$(words $(3))),$(call _makefw_skip_batches,$(1),$(wordlist 2,$(2),$(3))),$(wordlist 1,$(_MAKEFW_BATCH_SIZE),$(call _makefw_skip_batches,$(1),$(wordlist 2,$(2),$(3)))))
+# 一覧から、$(2) の語数だけ組を除く。
+_makefw_skip_batches = $(if $(strip $(2)),$(call _makefw_skip_batches,$(call _makefw_drop_batch,$(1)),$(wordlist 2,$(words $(2)),$(2))),$(1))
+
+# コンパイルするソースが 1 組に収まらないときは、組に分ける前に、必要な PCH をまとめて作る (_pch のターゲット)。
+# 組が別々に PCH を調べて作ると、ほかの組の作成を待つだけの組が make の枠を使う。
+# 組は、_pch のターゲットが書いたファイル (計画) のとおりにコンパイルするだけで、PCH の作成も作り直しの判断もしない。
+# 1 組に収まるときは、計画を使わず、1 つの組が PCH の作成とコンパイルの両方を行う。
+# 引数: $(1)=コンパイルするソースの一覧、$(2)=組の番号の一覧
+_makefw_uses_pch_plan = $(if $(word 2,$(2)),$(strip $(call _makefw_drop_batch,$(1))))
+
+# 1 種類のソースのターゲットを作る。ターゲットの一覧は、呼び出し側で前提条件を足すために変数に残す。
+# 引数: $(1)=ターゲット名、$(2)=組の番号の一覧、$(3)=コンパイルするソースの変数名、$(4)=コンパイラの変数名、
+#       $(5)=指定の変数名、$(6)=作ったときの条件の変数名、$(7)=msvc_compile.ps1 へ渡す追加の引数
+_makefw_msvc_batches = $(eval $(call _makefw_msvc_batch_rules,$(1),$(call _makefw_batch_numbers,$(2)),$(3),$(4),$(5),$(6),$(7)))
+define _makefw_msvc_batch_rules
+_MAKEFW_BATCH_TARGETS_$(1) := $(addprefix $(1)_,$(2)) $(if $(word 2,$(2)),$(1)_pch)
+.PHONY: $(1) $(addprefix $(1)_,$(2)) $(1)_pch
+$(1): $(addprefix $(1)_,$(2))
+$(if $(word 2,$(2)),$(addprefix $(1)_,$(2)): | $(1)_pch)
+$(1)_pch:
+	$$(if $$(call _makefw_uses_pch_plan,$$($(3)),$(2)),$$(call _run_msvc_pch_body,$$($(4)),$$($(5)),$$(OBJDIR),$$($(3)),-PchPlanFile "$$(OBJDIR)/$(1)_pch.plan" $(7),$$($(6))))
+$(addprefix $(1)_,$(2)):
+	$$(call _run_msvc_compile,$$($(4)),$$($(5)),$$(OBJDIR),$$(call _makefw_batch_srcs,$$($(3)),$$(patsubst $(1)_%,%,$$@),$(2)),$$(if $$(call _makefw_uses_pch_plan,$$($(3)),$(2)),-PchPlanFile "$$(OBJDIR)/$(1)_pch.plan") $(7),$$($(6)))
+endef
+
+# 1 つの組の MSVC コンパイルを実行するヘルパー。文字数の上限を超える一覧は、組の中で分けて順に進める。
+# 引数: compiler, flags, objdir, sources, extra_arguments (optional), 作ったときの条件
 # 対象ソースが空のときはレシピを空に展開し、シェルを起動しない。
-# 1 つの末端で最大 4 つのサブターゲットが空になり、Windows では起動ごとに数十 [ms] かかるため。
+# 変更のない make では、すべての組が空になり、Windows では起動ごとに数十 [ms] かかるため。
 # PowerShell に渡す /FI・/external:I なども MSYS のパス変換から除外する。
 # see: https://www.msys2.org/docs/filesystem-paths/#automatic-unix-windows-path-conversion
 _run_msvc_compile = $(if $(strip $(4)),$(call _run_msvc_compile_body,$(1),$(2),$(3),$(4),$(5),$(6)))
@@ -115,13 +154,19 @@ _run_msvc_compile = $(if $(strip $(4)),$(call _run_msvc_compile_body,$(1),$(2),$
 # Windows の $(file) は改行を CRLF で書くため、読むときに CR を除く。
 # 作ったときの条件も、同じ理由でファイル (<ターゲット名>.condition) に書いて渡す。
 # msvc_compile.ps1 が、コンパイルに成功したソースの .d に書き込む。
+# 組のターゲットごとに名前が違うため、同時に進む組は、別のファイルを使う。
 # make -n でもレシピは展開されるため、-n では書かない (未作成の OBJDIR への書き込みで止まり、副作用も残る)。
 # see: https://sourceware.org/pipermail/cygwin/2014-May/215364.html
 # see: https://www.gnu.org/software/make/manual/html_node/File-Function.html
 # Write the source list with $(file) at recipe expansion time (after prerequisites) and read it in the shell.
+_makefw_write_msvc_inputs = $(if $(_makefw_dry_run),,$(file >$(1)/$@.srcs,$(2))$(file >$(1)/$@.condition,$(3)))
+_makefw_msvc_script = MSYS_NO_PATHCONV=1 $(MAKEFW_POWERSHELL_COMMAND) -File "$(MSVC_COMPILE_SCRIPT)" \
+	-Compiler "$(1)" -Flags "$(2)" -ObjDir "$(3)" \
+	-PchRoot "$(if $(MAKEFW_ARTIFACT_ROOT),$(MAKEFW_ARTIFACT_ROOT),$(CURDIR))" \
+	-ConditionFile "$(3)/$@.condition" -WorkspaceDir "$(WORKSPACE_DIR)"
 
 define _run_msvc_compile_body
-	@$(if $(_makefw_dry_run),,$(file >$(3)/$@.srcs,$(4))$(file >$(3)/$@.condition,$(6)))srcs=$$(tr -d '\r' < "$(3)/$@.srcs"); \
+	@$(call _makefw_write_msvc_inputs,$(3),$(4),$(6))srcs=$$(tr -d '\r' < "$(3)/$@.srcs"); \
 	if [ -n "$$srcs" ]; then \
 		max_sources="$(MAKEFW_MSVC_SOURCES_PER_BATCH)"; \
 		max_chars="$(MAKEFW_MSVC_BATCH_MAX_CHARS)"; \
@@ -130,11 +175,7 @@ define _run_msvc_compile_body
 		chunk=""; chunk_sources=0; \
 		flush_chunk() { \
 			if [ -n "$$chunk" ]; then \
-				MSYS_NO_PATHCONV=1 $(MAKEFW_POWERSHELL_COMMAND) -File "$(MSVC_COMPILE_SCRIPT)" \
-					-Compiler "$(1)" -Flags "$(2)" -ObjDir "$(3)" \
-					-PchRoot "$(if $(MAKEFW_ARTIFACT_ROOT),$(MAKEFW_ARTIFACT_ROOT),$(CURDIR))" \
-					-ConditionFile "$(3)/$@.condition" \
-					-Sources "$$chunk" -WorkspaceDir "$(WORKSPACE_DIR)" $(5) || return $$?; \
+				$(call _makefw_msvc_script,$(1),$(2),$(3)) -Sources "$$chunk" $(5) || return $$?; \
 				chunk=""; chunk_sources=0; \
 			fi; \
 		}; \
@@ -149,19 +190,26 @@ define _run_msvc_compile_body
 	fi
 endef
 
-# MSVC コンパイルの実行前に必要なディレクトリを作成する。
+# 組に分ける前の処理。すべての組のソースを 1 回で渡すため、一覧はファイルのまま渡す。
+# 引数は _run_msvc_compile と同じ。
+define _run_msvc_pch_body
+	@$(call _makefw_write_msvc_inputs,$(3),$(4),$(6))$(call _makefw_msvc_script,$(1),$(2),$(3)) -SourcesFile "$(3)/$@.srcs" -PreparePch $(5)
+endef
+
+# MSVC コンパイル ターゲット
+_MAKEFW_MSVC_COMPILE_GROUPS := _msvc_compile_c_normal _msvc_compile_c_test _msvc_compile_cpp_normal _msvc_compile_cpp_test
+.PHONY: _msvc_compile
+_msvc_compile: $(_MAKEFW_MSVC_COMPILE_GROUPS)
+
+$(call _makefw_msvc_batches,_msvc_compile_c_normal,$(call _makefw_normal_srcs,$(SRCS_C)),SRCS_C_NORMAL,CC,MSVC_CFLAGS,_MAKEFW_C_CONFIG_NORMAL)
+$(call _makefw_msvc_batches,_msvc_compile_c_test,$(call _makefw_test_srcs,$(SRCS_C)),SRCS_C_TEST,CC,MSVC_CFLAGS_TEST,_MAKEFW_C_CONFIG_TEST,-ExtraFlags "-D_IN_TEST_SRC")
+$(call _makefw_msvc_batches,_msvc_compile_cpp_normal,$(call _makefw_normal_srcs,$(SRCS_CPP)),SRCS_CPP_NORMAL,CXX,MSVC_CXXFLAGS,_MAKEFW_CPP_CONFIG_NORMAL)
+$(call _makefw_msvc_batches,_msvc_compile_cpp_test,$(call _makefw_test_srcs,$(SRCS_CPP)),SRCS_CPP_TEST,CXX,MSVC_CXXFLAGS_TEST,_MAKEFW_CPP_CONFIG_TEST,-ExtraFlags "-D_IN_TEST_SRC")
+
+# MSVC コンパイルの実行前に、引き込むソースを配置し、必要なディレクトリを作成する。
 # static lib では /Fd が OUTPUT_DIR 配下を指すため、make -j でも OUTPUT_DIR を先に作成する必要がある。
-_msvc_compile_c_normal: $(notdir $(LINK_SRCS)) $(notdir $(CP_SRCS)) | $(OBJDIR) $(OUTPUT_DIR) $(MAKEFW_BUILD_INPUT_PRE)
-	$(call _run_msvc_compile,$(CC),$(MSVC_CFLAGS),$(OBJDIR),$(SRCS_C_NORMAL),,$(_MAKEFW_C_CONFIG_NORMAL))
-
-_msvc_compile_c_test: $(notdir $(LINK_SRCS)) $(notdir $(CP_SRCS)) | $(OBJDIR) $(OUTPUT_DIR) $(MAKEFW_BUILD_INPUT_PRE)
-	$(call _run_msvc_compile,$(CC),$(MSVC_CFLAGS_TEST),$(OBJDIR),$(SRCS_C_TEST),-ExtraFlags "-D_IN_TEST_SRC",$(_MAKEFW_C_CONFIG_TEST))
-
-_msvc_compile_cpp_normal: $(notdir $(LINK_SRCS)) $(notdir $(CP_SRCS)) | $(OBJDIR) $(OUTPUT_DIR) $(MAKEFW_BUILD_INPUT_PRE)
-	$(call _run_msvc_compile,$(CXX),$(MSVC_CXXFLAGS),$(OBJDIR),$(SRCS_CPP_NORMAL),,$(_MAKEFW_CPP_CONFIG_NORMAL))
-
-_msvc_compile_cpp_test: $(notdir $(LINK_SRCS)) $(notdir $(CP_SRCS)) | $(OBJDIR) $(OUTPUT_DIR) $(MAKEFW_BUILD_INPUT_PRE)
-	$(call _run_msvc_compile,$(CXX),$(MSVC_CXXFLAGS_TEST),$(OBJDIR),$(SRCS_CPP_TEST),-ExtraFlags "-D_IN_TEST_SRC",$(_MAKEFW_CPP_CONFIG_TEST))
+_MAKEFW_MSVC_COMPILE_TARGETS := $(foreach group,$(_MAKEFW_MSVC_COMPILE_GROUPS),$(_MAKEFW_BATCH_TARGETS_$(group)))
+$(_MAKEFW_MSVC_COMPILE_TARGETS): $(notdir $(LINK_SRCS)) $(notdir $(CP_SRCS)) | $(OBJDIR) $(OUTPUT_DIR) $(MAKEFW_BUILD_INPUT_PRE)
 
 else
 .PHONY: _msvc_compile

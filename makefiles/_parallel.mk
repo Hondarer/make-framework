@@ -2,9 +2,9 @@
 # recipe 内で評価し、解決した CPU 予算を子 make へ引き継ぐ。
 # 規則の正本は docs/build-configurations.md の「並列ビルド」を参照する。
 #
-# Windows の MSVC は 1 つの app 内で _msvc_compile_c_normal / _msvc_compile_c_test /
-# _msvc_compile_cpp_normal / _msvc_compile_cpp_test の最大 4 サブターゲットが
-# make -j の並列スロットを消費する。
+# Windows の MSVC は、1 つのディレクトリのソースを MAKEFW_MSVC_SOURCES_PER_BATCH 個ずつの組に分け、
+# 組ごとのターゲット (_msvc_compile_cpp_normal_1 など) が make -j の並列スロットを消費する (_msvc_compile.mk)。
+# ソースの多いディレクトリでは、1 つのディレクトリだけで、すべてのスロットを使う。
 # 単純に floor(CPU / make_j) を /MP に割り当てると、複数 app の並列ビルド時に
 # 瞬間的な cl.exe プロセス数が想定を超え、メモリ不足を引き起こしやすい。
 # そのため両 OS とも ceil(CPU / 2) をコンパイル予算とし、

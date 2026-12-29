@@ -249,6 +249,140 @@ try {
     if ((Test-Path "$timesRoot/user/obj/md/bad.obj") -or (Test-Path "$timesRoot/user/obj/md/bad.d")) { throw 'failed source kept its previous outputs' }
     if (@(& $conditionOf "$timesRoot/user/obj/md/good.d")[0] -cne '_MAKEFW_COMPILED_CONFIG_good.obj := v1|flags=after') { throw 'succeeded source lost its condition' }
     # 更新時刻と、作ったときの条件の確認はここまで
+
+    # ソースを組に分けた場合
+    # 事前の処理 (-PreparePch) が PCH と計画を作り、同時に進む組は、計画のとおりにコンパイルするだけにする。
+    $batchRoot = "$root/batches"
+    [IO.Directory]::CreateDirectory($batchRoot) | Out-Null
+    [IO.File]::WriteAllText("$batchRoot/batch.h", "#pragma once`nstruct Batch { int value; };`n", $utf8)
+    foreach ($name in 'b1', 'b2', 'b3', 'b4') {
+        [IO.File]::WriteAllText("$batchRoot/$name.cc", "#include <batch.h>`nint $name() { return sizeof(Batch); }`n", $utf8)
+    }
+    [IO.File]::WriteAllText("$batchRoot/plain.cc", "int plain() { return 0; }`n", $utf8)
+    [IO.File]::WriteAllText("$batchRoot/batch.condition", "v1|flags=batch`r`n", $utf8)
+    $batchFlags = '/nologo /EHsc /MD /Zi /FS /MP1 /I"." /Fd"' + $batchRoot + '/shared.pdb"'
+    $batchArguments = "-Flags '$batchFlags' -ObjDir 'obj/md' -WorkspaceDir '$root' -PchRoot '$batchRoot' -ConditionFile 'batch.condition' -PchPlanFile 'obj/md/batch.plan'"
+    # 1 回の呼び出しごとに、別のプロセスとログを使う。
+    $startBatch = {
+        param([string]$Name, [string]$Arguments)
+        [IO.File]::WriteAllText("$batchRoot/$Name.ps1", "& '$script' $batchArguments $Arguments`nexit `$LASTEXITCODE`n", [Text.UTF8Encoding]::new($true))
+        $started = Start-Process powershell -WindowStyle Hidden -PassThru -WorkingDirectory $batchRoot `
+            -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $batchRoot + "/$Name.ps1" + '"')) `
+            -RedirectStandardOutput "$batchRoot/$Name.log" -RedirectStandardError "$batchRoot/$Name.error.log"
+        $null = $started.Handle
+        $started
+    }
+    $waitBatch = {
+        param($Started, [string]$Name)
+        if (-not $Started.WaitForExit(120000)) { throw "$Name timed out" }
+        if ($Started.ExitCode -ne 0) {
+            Get-Content "$batchRoot/$Name.log", "$batchRoot/$Name.error.log" -ErrorAction SilentlyContinue | Out-Host
+        }
+        $Started.ExitCode
+    }
+    $prepareBatch = {
+        param([string]$Name, [string]$Sources)
+        [IO.File]::WriteAllText("$batchRoot/batch.srcs", "$Sources`r`n", $utf8)
+        $started = & $startBatch $Name "-SourcesFile 'batch.srcs' -PreparePch"
+        $script:children += $started
+        if ((& $waitBatch $started $Name) -ne 0) { throw "$Name failed" }
+    }
+    $dirtyBatch = {
+        [IO.File]::WriteAllText("$batchRoot/dirty.list", "b1.cc b2.cc b3.cc b4.cc plain.cc`r`n", $utf8)
+        Push-Location $batchRoot
+        try { @(& (Get-Command bash).Source $dirtyScript 'obj/md' $root '--list' 'dirty.list') -join ' ' }
+        finally { Pop-Location }
+    }
+
+    # 計画がなければ、組は失敗する。
+    $child = & $startBatch 'missing' "-Sources 'b1.cc'"
+    $children += $child
+    if (-not $child.WaitForExit(120000) -or $child.ExitCode -eq 0) { throw 'batch without a plan was accepted' }
+    if ((Get-Content "$batchRoot/missing.error.log" -Raw -Encoding UTF8) -notmatch 'PCH plan is missing') { throw 'missing plan was not reported' }
+
+    # 作成元は事前の処理だけがコンパイルし、2 つの組は、同じ PCH を同時に使う。
+    & $prepareBatch 'prepare1' 'b1.cc b2.cc b3.cc b4.cc plain.cc'
+    $batchPch = @(Get-ChildItem "$batchRoot/obj/md" -Filter '*.pch')
+    if ($batchPch.Count -ne 1) { throw 'batch preparation did not create one PCH' }
+    $batchPch = $batchPch[0].FullName
+    $batchPchTime = & $timeOf $batchPch
+    if (-not (Test-Path "$batchRoot/obj/md/b1.obj") -or (Test-Path "$batchRoot/obj/md/b2.obj")) { throw 'batch preparation compiled unexpected sources' }
+    $batchCreatorTime = & $timeOf "$batchRoot/obj/md/b1.obj"
+    $first = & $startBatch 'first1' "-Sources 'b1.cc b2.cc'"
+    $second = & $startBatch 'second1' "-Sources 'b3.cc b4.cc plain.cc'"
+    $children += $first, $second
+    if ((& $waitBatch $first 'first1') -ne 0 -or (& $waitBatch $second 'second1') -ne 0) { throw 'batches failed' }
+    if ((& $timeOf $batchPch) -ne $batchPchTime -or (& $timeOf "$batchRoot/obj/md/b1.obj") -ne $batchCreatorTime) { throw 'batch rebuilt the PCH or its creator' }
+    if (@(Select-String -Path "$batchRoot/first1.log", "$batchRoot/second1.log" -SimpleMatch '/Yc"').Count) { throw 'batch created a PCH' }
+    if (@(Select-String -Path "$batchRoot/first1.log", "$batchRoot/second1.log" -SimpleMatch '/Yu"batch.h"').Count -lt 2) { throw 'batches did not share the PCH' }
+    foreach ($name in 'b1', 'b2', 'b3', 'b4', 'plain') {
+        if (@(& $conditionOf "$batchRoot/obj/md/$name.d")[0] -cne "_MAKEFW_COMPILED_CONFIG_$name.obj := v1|flags=batch") { throw "$name condition was not recorded in a batch" }
+    }
+    if (& $dirtyBatch) { throw 'batched objects are already out of date' }
+    [IO.File]::WriteAllText("$batchRoot/main.cc", "int b1(); int b2(); int b3(); int b4(); int plain(); int main() { return b1() + b2() + b3() + b4() + plain() == 16 ? 0 : 1; }`n", $utf8)
+    $objects = @('b1', 'b2', 'b3', 'b4', 'plain' | ForEach-Object { "$batchRoot/obj/md/$_.obj" })
+    & cl /nologo /EHsc /MD "$batchRoot/main.cc" @objects /Fo:"$batchRoot/main.obj" /Fe:"$batchRoot/batch.exe" /link /DEBUG /PDB:"$batchRoot/batch.pdb"
+    if ($LASTEXITCODE) { throw 'batched objects failed to link' }
+    & "$batchRoot/batch.exe"
+    if ($LASTEXITCODE) { throw 'batched executable behavior is wrong' }
+
+    # 計画にないソースは、受け付けない。
+    & $prepareBatch 'prepare2' 'b2.cc b3.cc'
+    $child = & $startBatch 'unknown' "-Sources 'b2.cc b4.cc'"
+    $children += $child
+    if (-not $child.WaitForExit(120000) -or $child.ExitCode -eq 0) { throw 'source outside the plan was accepted' }
+    if ((Get-Content "$batchRoot/unknown.error.log" -Raw -Encoding UTF8) -notmatch 'not in the PCH plan') { throw 'source outside the plan was not reported' }
+
+    # 作成元のソースだけを変えた場合は、事前の処理が、PCH を作り直さずにコンパイルする。
+    Start-Sleep -Milliseconds 1100
+    [IO.File]::AppendAllText("$batchRoot/b1.cc", "`n", $utf8)
+    & $prepareBatch 'prepare3' 'b1.cc b2.cc'
+    if ((& $timeOf $batchPch) -ne $batchPchTime) { throw 'creator-only edit regenerated the PCH of the batches' }
+    if ((& $timeOf "$batchRoot/obj/md/b1.obj") -le $batchCreatorTime) { throw 'creator was not compiled by the preparation' }
+    $child = & $startBatch 'first3' "-Sources 'b1.cc b2.cc'"
+    $children += $child
+    if ((& $waitBatch $child 'first3') -ne 0) { throw 'batch after a creator-only edit failed' }
+    if (& $dirtyBatch) { throw 'creator-only edit left objects out of date' }
+
+    # 事前の処理と組の間でヘッダーが変わった場合は、次の make がコンパイルし直す。
+    # 更新時刻を事前の処理の開始にそろえるため、組が古い PCH でコンパイルした .obj は、ヘッダーより古くなる。
+    & $prepareBatch 'prepare4' 'b1.cc b2.cc b3.cc b4.cc plain.cc'
+    Start-Sleep -Milliseconds 1100
+    [IO.File]::WriteAllText("$batchRoot/batch.h", "#pragma once`nstruct Batch { int value[2]; };`n", $utf8)
+    Start-Sleep -Milliseconds 1100
+    $first = & $startBatch 'first4' "-Sources 'b1.cc b2.cc'"
+    $second = & $startBatch 'second4' "-Sources 'b3.cc b4.cc plain.cc'"
+    $children += $first, $second
+    $null = (& $waitBatch $first 'first4'), (& $waitBatch $second 'second4')
+    if ((& $dirtyBatch) -ne 'b1.cc b2.cc b3.cc b4.cc') { throw "header change between the preparation and the batches was missed: $(& $dirtyBatch)" }
+    & $prepareBatch 'prepare5' 'b1.cc b2.cc b3.cc b4.cc'
+    $child = & $startBatch 'first5' "-Sources 'b1.cc b2.cc b3.cc b4.cc'"
+    $children += $child
+    if ((& $waitBatch $child 'first5') -ne 0) { throw 'compilation after the header change failed' }
+    if ((& $timeOf $batchPch) -le $batchPchTime) { throw 'changed header did not regenerate the PCH of the batches' }
+    if (& $dirtyBatch) { throw 'objects are out of date after the header change' }
+
+    # 1 つのソースが 2 つの PCH の作成元になっても、もう一方の PCH の排他の中でだけ書き換える。
+    [IO.File]::WriteAllText("$batchRoot/other.h", "#pragma once`nstruct Other { int value; };`n", $utf8)
+    foreach ($name in 'b1', 'b2') {
+        [IO.File]::WriteAllText("$batchRoot/$name.cc", "#include <batch.h>`n#include <other.h>`nint $name() { return sizeof(Batch) + sizeof(Other); }`n", $utf8)
+    }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $key = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($batchPch.Replace('\', '/').ToLowerInvariant()))).Replace('-', '') }
+    finally { $sha.Dispose() }
+    $mutex = [Threading.Mutex]::new($false, "Local\makefw.pch.$key")
+    if (-not $mutex.WaitOne(60000)) { throw 'PCH mutex is held by another process' }
+    try {
+        $batchCreatorTime = & $timeOf "$batchRoot/obj/md/b1.obj"
+        [IO.File]::WriteAllText("$batchRoot/batch.srcs", "b1.cc b2.cc`r`n", $utf8)
+        $child = & $startBatch 'prepare6' "-SourcesFile 'batch.srcs' -PreparePch"
+        $children += $child
+        if ($child.WaitForExit(5000)) { throw 'preparation did not wait for the mutex of the other PCH' }
+        if ((& $timeOf "$batchRoot/obj/md/b1.obj") -ne $batchCreatorTime) { throw 'creator of the other PCH was changed outside its mutex' }
+    }
+    finally { $mutex.ReleaseMutex(); $mutex.Dispose() }
+    if ((& $waitBatch $child 'prepare6') -ne 0) { throw 'preparation with two PCHs failed' }
+    # ソースを組に分けた場合の確認はここまで
     $value = 0
     foreach ($part in 'quote_one', 'quote_two') {
         $value++
@@ -292,7 +426,7 @@ try {
     & $script -Flags ($flags + ' /FI"common.h"') -ObjDir 'obj/forced' -Sources 'first.cc second.cc' -WorkspaceDir $root
     if ($LASTEXITCODE) { throw 'forced include prevented compilation' }
     if (-not (Test-Path obj/forced/first.obj) -or -not (Test-Path obj/forced/second.obj)) { throw 'fallback objects missing' }
-    Write-Output 'PASS: automatic PCH, dependencies, incremental linking, comments, shared directories, concurrent creation, guarded includes, object times and conditions'
+    Write-Output 'PASS: automatic PCH, dependencies, incremental linking, comments, shared directories, concurrent creation, guarded includes, object times, conditions and batches'
 }
 finally {
     foreach ($child in $children) {

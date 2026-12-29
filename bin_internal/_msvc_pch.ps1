@@ -96,26 +96,83 @@ function Get-MsvcPchCreatorSource {
     $SourceList | Where-Object { (Resolve-Path -LiteralPath $_).Path -eq $creator.Sources } | Select-Object -First 1
 }
 
+function Get-MsvcObjectPath {
+    param([string]$ObjDir, [string]$Source)
+    [IO.Path]::GetFullPath([IO.Path]::Combine((Get-Location).Path, $ObjDir, [IO.Path]::GetFileNameWithoutExtension($Source) + '.obj'))
+}
+
+# 作成元のソースのオブジェクトから、その PCH の一覧を引く表を、PCH の作成の記録から作る。
+# 1 つのソースが、複数の PCH の作成元になっている場合がある (共通の include が変わる前と後の PCH など)。
+function Get-MsvcPchCreators {
+    param([string]$SharedObjDir)
+    $creators = @{}
+    if (-not (Test-Path -LiteralPath $SharedObjDir)) { return $creators }
+    foreach ($record in [IO.Directory]::GetFiles($SharedObjDir, 'auto_*.pch.json')) {
+        # 別の処理が書いている途中の記録は読めない。その PCH の作成元は、いま排他を持つ処理が決めている。
+        try { $parameters = (Get-Content -LiteralPath $record -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop).Parameters }
+        catch { continue }
+        if (-not $parameters.Sources) { continue }
+        $object = Get-MsvcObjectPath $parameters.ObjDir $parameters.Sources
+        $creators[$object] = @($creators[$object] | Where-Object { $_ }) + $record.Substring(0, $record.Length - '.json'.Length).Replace('\', '/')
+    }
+    $creators
+}
+
+# PCH ごとの排他を得る。同じライブラリの複数ディレクトリから、同時に PCH を作成しない。
+# 複数の PCH の排他は、処理どうしが互いを待ち続けないように、いつも同じ順で得る。
+# see: https://learn.microsoft.com/en-us/dotnet/api/system.threading.mutex
+function Lock-MsvcPch {
+    param([string[]]$Pchs)
+    $lock = [pscustomobject]@{ Mutexes = @(); Abandoned = $false }
+    try {
+        foreach ($pch in ($Pchs | ForEach-Object { $_.ToLowerInvariant() } | Sort-Object -Unique)) {
+            $sha = [Security.Cryptography.SHA256]::Create()
+            try { $key = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($pch))).Replace('-', '') }
+            finally { $sha.Dispose() }
+            $mutex = [Threading.Mutex]::new($false, "Local\makefw.pch.$key")
+            $locked = $false
+            try { $locked = $mutex.WaitOne(600000) }
+            catch [Threading.AbandonedMutexException] { $locked = $true; $lock.Abandoned = $true }
+            finally { if (-not $locked) { $mutex.Dispose() } }
+            if (-not $locked) { throw "PCH creation lock timed out: $pch" }
+            $lock.Mutexes += $mutex
+        }
+        $lock
+    }
+    catch { Unlock-MsvcPch $lock; throw }
+}
+
+function Unlock-MsvcPch {
+    param($Lock)
+    foreach ($mutex in $Lock.Mutexes) { $mutex.ReleaseMutex(); $mutex.Dispose() }
+}
+
 # PCH を必要なときだけ作り、作成元のソースのコンパイルを終えたら、そのソースとオブジェクトを返す。
 # PCH が最新でも、作成元のソースが SourceList にあれば、UseParameters の指定でコンパイルする。
 # 作成元の .obj を削除して書く処理を、PCH ごとの排他の中だけで行うためである。
 # 排他の外で削除すると、同じ PCH を使う別のディレクトリの処理が「作成元の .obj がない」と判断し、
 # 使用中の PCH を作り直す。
+# 作成元のソースが、ほかの PCH の作成元でもある場合は、その PCH の排他も得る。
 function Invoke-MsvcPchMake {
     param([string]$Pch, [string]$Source, [hashtable]$CompileParameters, [string]$CompileScript,
           [string[]]$Prefix, [ref]$DependencyPath, [string[]]$SourceList, [hashtable]$UseParameters)
-    $sha = [Security.Cryptography.SHA256]::Create()
-    try { $key = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Pch.ToLowerInvariant()))).Replace('-', '') }
-    finally { $sha.Dispose() }
-    # 同じライブラリの複数ディレクトリから、同時に PCH を作成しない。
-    # see: https://learn.microsoft.com/en-us/dotnet/api/system.threading.mutex
-    $mutex = [Threading.Mutex]::new($false, "Local\makefw.pch.$key")
-    $locked = $false
+    $needed = {
+        $creators = Get-MsvcPchCreators ([IO.Path]::GetDirectoryName($Pch))
+        $objects = @(Get-MsvcObjectPath $CompileParameters.ObjDir $Source) + @($creators.Keys | Where-Object { $creators[$_] -contains $Pch })
+        @($Pch) + @($objects | ForEach-Object { $creators[$_] } | Where-Object { $_ })
+    }
+    $lock = $null
     $abandoned = $false
     try {
-        try { $locked = $mutex.WaitOne(600000) }
-        catch [Threading.AbandonedMutexException] { $locked = $true; $abandoned = $true }
-        if (-not $locked) { throw "PCH creation lock timed out: $Pch" }
+        # 排他を待つ間に、別の処理が作成元を変えることがある。得た後に、必要な排他がそろっているかを確かめる。
+        while ($true) {
+            $pchs = @(& $needed)
+            $lock = Lock-MsvcPch $pchs
+            $abandoned = $abandoned -or $lock.Abandoned
+            if (-not @(& $needed | Where-Object { $pchs -notcontains $_ }).Count) { break }
+            Unlock-MsvcPch $lock
+            $lock = $null
+        }
         $created = Invoke-MsvcPchMakeCore -Pch $Pch -Source $Source -CompileParameters $CompileParameters `
             -CompileScript $CompileScript -Prefix $Prefix -DependencyPath $DependencyPath -ForceRebuild:$abandoned
         if ($created) { return $created }
@@ -126,17 +183,30 @@ function Invoke-MsvcPchMake {
         $parameters.ExtraFlags = $parameters.ExtraFlags.Replace('{0}', (Get-MsvcPchHeader $DependencyPath.Value))
         # 関数の戻り値へコンパイラの標準出力を混入させない。
         & $CompileScript @parameters -Sources ('"{0}"' -f $creator) -PchDependencyFile $DependencyPath.Value | Out-Host
-        $stem = [IO.Path]::GetFileNameWithoutExtension($creator)
         [pscustomobject]@{
             Source = (Resolve-Path -LiteralPath $creator).Path
-            Object = [IO.Path]::GetFullPath([IO.Path]::Combine((Get-Location).Path, $UseParameters.ObjDir, "$stem.obj"))
+            Object = Get-MsvcObjectPath $UseParameters.ObjDir $creator
             ExitCode = $LASTEXITCODE
         }
     }
     finally {
-        if ($locked) { $mutex.ReleaseMutex() }
-        $mutex.Dispose()
+        if ($lock) { Unlock-MsvcPch $lock }
     }
+}
+
+# 計画の 1 項目 (同じ指定でコンパイルするソース) をコンパイルする。終了コードは $LASTEXITCODE に残る。
+# ほかの PCH の作成元のソースは、その PCH の排他の中で 1 つずつコンパイルする (Invoke-MsvcPchMake の説明を参照)。
+function Invoke-MsvcCompilePart {
+    param([string]$CompileScript, [hashtable]$Parameters, [string[]]$SourceList, [string]$DependencyPath, [hashtable]$Creators)
+    $isCreator = { $Creators.ContainsKey((Get-MsvcObjectPath $Parameters.ObjDir $_)) }
+    foreach ($source in @($SourceList | Where-Object $isCreator)) {
+        $lock = Lock-MsvcPch $Creators[(Get-MsvcObjectPath $Parameters.ObjDir $source)]
+        try { & $CompileScript @Parameters -Sources ('"{0}"' -f $source) -PchDependencyFile $DependencyPath }
+        finally { Unlock-MsvcPch $lock }
+        if ($LASTEXITCODE -ne 0) { return }
+    }
+    $others = @($SourceList | Where-Object { -not (& $isCreator) } | ForEach-Object { '"{0}"' -f $_ })
+    if ($others.Count) { & $CompileScript @Parameters -Sources ($others -join ' ') -PchDependencyFile $DependencyPath }
 }
 
 function Invoke-MsvcPchMakeCore {
