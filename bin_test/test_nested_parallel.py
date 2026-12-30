@@ -80,7 +80,7 @@ sys.exit(7 if fail == "1" else 0)
                     encoding="utf-8", newline="\n")
                 env["BASH_ENV"] = functions.as_posix()
             result = subprocess.run(
-                [BASH, str(RUNNER), *(["--progress"] if progress else []), "2", "_test_run", "one", "two"],
+                [BASH, RUNNER.as_posix(), *(["--progress"] if progress else []), "2", "_test_run", "one", "two"],
                 cwd=root, env=env,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 encoding="utf-8", timeout=240,
@@ -180,7 +180,7 @@ fi
         env["MAKEFW_SUBDIR_MAKE"] = self.fake_make.as_posix()
         env.update(extra_env)
         process = subprocess.Popen(
-            [BASH, str(RUNNER), "--progress", *arguments], cwd=self.root, env=env,
+            [BASH, RUNNER.as_posix(), "--progress", *arguments], cwd=self.root, env=env,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
         )
         try:
