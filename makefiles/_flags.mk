@@ -10,14 +10,11 @@ STRICT            ?= ON             # 規格準拠を強める補助フラグ
 CONFIG            ?= RelWithDebInfo # ビルド構成
 
 # 並列度の既定値と明示指定の判定は _parallel.mk で共有する。
-MAKEFW_IS_LEAF := $(if $(strip $(SUBDIRS)),1,)
 _MAKEFW_MAKEFLAGS_ALL := $(strip $(MAKEFLAGS) $(MFLAGS))
 _MAKEFW_MAKEFLAGS_JOBS_SHORT := $(patsubst -j%,%,$(filter -j%,$(_MAKEFW_MAKEFLAGS_ALL)))
 _MAKEFW_MAKEFLAGS_JOBS_LONG := $(patsubst --jobs=%,%,$(filter --jobs=%,$(_MAKEFW_MAKEFLAGS_ALL)))
 _MAKEFW_MAKEFLAGS_JOBS := $(firstword $(filter-out j,$(_MAKEFW_MAKEFLAGS_JOBS_SHORT)) $(_MAKEFW_MAKEFLAGS_JOBS_LONG))
-_MAKEFW_CPU_COUNT_UP_TO_16 := $(filter $(NUMBER_OF_PROCESSORS),1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16)
-_MAKEFW_DIRECT_CL_JOBS := $(if $(filter Windows_NT,$(OS)),$(or $(_MAKEFW_CPU_COUNT_UP_TO_16),16),$(JOBS))
-MAKEFW_CL_MP_JOBS ?= $(or $(_MAKEFW_MAKEFLAGS_JOBS),$(if $(MAKEFW_HAS_USER_JOBS_EFFECTIVE),$(JOBS_EFFECTIVE)),$(if $(MAKEFW_HAS_USER_JOBS),$(JOBS)),$(_MAKEFW_DIRECT_CL_JOBS))
+MAKEFW_CL_MP_JOBS ?= $(or $(_MAKEFW_MAKEFLAGS_JOBS),$(if $(MAKEFW_HAS_USER_JOBS_EFFECTIVE),$(JOBS_EFFECTIVE)),$(if $(MAKEFW_HAS_USER_JOBS),$(JOBS)),$(if $(filter Windows_NT,$(OS)),$(_MAKEFW_SERIAL_CL_JOBS),$(JOBS)))
 MAKEFW_MSBUILD_JOBS ?= $(or $(_MAKEFW_MAKEFLAGS_JOBS),$(if $(MAKEFW_HAS_USER_JOBS_EFFECTIVE),$(JOBS_EFFECTIVE)),$(if $(MAKEFW_HAS_USER_JOBS),$(JOBS)),1)
 # GCC の自動 PCH は、新規作成の下限を並列数の 2 倍にする。0 は 1 とみなす。
 _MAKEFW_GCC_PCH_JOBS := $(if $(filter-out 0,$(MAKEFW_CL_MP_JOBS)),$(MAKEFW_CL_MP_JOBS),1)
@@ -25,16 +22,27 @@ MAKEFW_GCC_PCH_MIN_SOURCES ?= $(shell expr 2 \* $(_MAKEFW_GCC_PCH_JOBS) 2>/dev/n
 MAKEFW_CL_MPFLAG := /MP$(MAKEFW_CL_MP_JOBS)
 
 # サブディレクトリを持つディレクトリの build は、前提 (makemain.mk の build: $(SUBDIRS)) で
-# サブディレクトリを処理し終えてから、このレシピで同じディレクトリの make を起動し直す。
+# サブディレクトリを処理し終えてから、並列度を決めて同じディレクトリの make を起動し直す。
 # 起動し直す make へ MAKEFW_SUBDIRS_DONE_DIR で自ディレクトリを渡し、その make では
 # サブディレクトリを再びたどらない (_MAKEFW_SUBDIRS_DONE)。値をパスにするのは、
 # コマンド ラインの変数が下位の make へ引き継がれても、パスが一致する make だけが該当するためである。
-define _MAKEFW_LEAF_PARALLEL_RECIPE
+define _MAKEFW_RESTART_BUILD_RECIPE
 	@$(call _MAKEFW_RESOLVE_PARALLEL_SHELL) \
-	if [ -z "$(MAKEFW_PARALLEL_BOOTSTRAP)" ] && [ -z "$$has_parallel" ] && [ -n "$$jobs" ] && [ -n "$$allow_job_fallback" ]; then \
-		$(MAKE) -j$$jobs MAKEFW_PARALLEL_BOOTSTRAP=1 "MAKEFW_SUBDIRS_DONE_DIR=$(CURDIR)" JOBS_EFFECTIVE=$$jobs MAKEFW_CPU_BUDGET=$$cpu MAKEFW_CL_MP_JOBS=$$cl_jobs MAKEFW_MSBUILD_JOBS=$$msbuild_jobs $(2) && exit 0 || exit $$?; \
-	fi; \
-	$(MAKE) MAKEFW_PARALLEL_BOOTSTRAP=1 "MAKEFW_SUBDIRS_DONE_DIR=$(CURDIR)" JOBS_EFFECTIVE=$$jobs MAKEFW_CPU_BUDGET=$$cpu MAKEFW_CL_MP_JOBS=$$cl_jobs MAKEFW_MSBUILD_JOBS=$$msbuild_jobs $(2)
+	$(MAKE) $$parallel_make_args $(if $(strip $(SUBDIRS)),"MAKEFW_SUBDIRS_DONE_DIR=$(CURDIR)") _build_impl
+endef
+
+# サブディレクトリのないディレクトリの build は、並列度を受け取っていないときだけ、
+# 並列度を決めて同じディレクトリの make を起動し直す。親の make から呼ばれたときと、-j を付けて
+# 起動したときは、そのまま進む。app のビルドで、末端のディレクトリごとに make の起動が増えないようにする。
+# GNU Make 4.3 以前は、makefile を読む間は、受け取った -j が MFLAGS に見えない。どの版でも見える
+# 2 段階目の展開とレシピで判定するため、makelibsrc_c_cpp.mk と makesrc_c_cpp.mk が、
+# .SECONDEXPANSION の宣言の後に $(eval $(value ...)) で規則にする。
+# see: https://www.gnu.org/software/make/manual/html_node/Secondary-Expansion.html
+# see: https://lists.gnu.org/archive/html/info-gnu/2022-10/msg00008.html
+_MAKEFW_BUILD_RESTARTS = $(if $(MAKEFW_ALLOW_JOB_FALLBACK),$(if $(filter -j% --jobs% --jobserver-%,$(MFLAGS)),,1))
+define _makefw_build_without_subdirs_rule
+build: $$(if $$(_MAKEFW_BUILD_RESTARTS),,_build_impl)
+	+$(if $(_MAKEFW_BUILD_RESTARTS),$(_MAKEFW_RESTART_BUILD_RECIPE))
 endef
 
 _MAKEFW_SUBDIRS_DONE :=

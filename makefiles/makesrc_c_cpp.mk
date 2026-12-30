@@ -293,7 +293,7 @@ MAKEFW_ARTIFACT_ROOT := $(shell \
 	printf '%s\n' "$(CURDIR)" | sed 's@^\(.*\/src\/[^/]*\).*@\1@' \
 )
 # build のレシピが起動し直した make (_MAKEFW_SUBDIRS_DONE) は、サブディレクトリを処理済みなので
-# 再びたどらず、リンクの要否はレシピ内の日時の比較に任せる (_flags.mk の _MAKEFW_LEAF_PARALLEL_RECIPE)。
+# 再びたどらず、リンクの要否はレシピ内の日時の比較に任せる (_flags.mk の _MAKEFW_RESTART_BUILD_RECIPE)。
 MAKEFW_ARTIFACT_DEPS := $(if $(MAKEFW_ARTIFACT_ONLY)$(_MAKEFW_SUBDIRS_DONE),_makefw_artifact_recheck,$(SUBDIRS))
 MAKEFW_ARTIFACT_OBJS := $(if $(MAKEFW_ARTIFACT_ONLY),,$(OBJS))
 # サブディレクトリをたどる make だけ、そのオブジェクトを再帰 make の完了後に確認させる。
@@ -354,12 +354,11 @@ default: build
 .PHONY: build _build_impl _build_main
 ifeq ($(call should_skip,$(SKIP_BUILD)),true)
 build: skip_build
-else ifeq ($(MAKEFW_IS_LEAF),1)
+else ifneq ($(strip $(SUBDIRS)),)
 build:
-	+$(call _MAKEFW_LEAF_PARALLEL_RECIPE,build,_build_impl)
-else
-build: _build_impl
+	+$(_MAKEFW_RESTART_BUILD_RECIPE)
 endif
+# サブディレクトリがない場合の規則は、.SECONDEXPANSION の宣言の後に定義する。
 
 _build_impl: _pre_build_hook _build_main _post_build_hook
 
@@ -580,6 +579,14 @@ endef
 
 # 2 段階の展開は、宣言より後の規則にだけ効く。makepart.mk などに書かれた規則には影響させない。
 .SECONDEXPANSION:
+
+# サブディレクトリのないディレクトリの build (_flags.mk)
+# The build target of a directory without subdirectories
+ifneq ($(call should_skip,$(SKIP_BUILD)),true)
+ifeq ($(strip $(SUBDIRS)),)
+$(eval $(value _makefw_build_without_subdirs_rule))
+endif
+endif
 
 # flex、bison、mc.exe による生成 (_flex_bison_compile.mk、_resource_compile.mk)
 # Generate sources with flex, bison and mc.exe

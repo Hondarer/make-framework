@@ -51,6 +51,14 @@ JOBS_EFFECTIVE ?= $(JOBS)
 MAKEFW_AUTO_DEFAULT_PARALLEL := $(if $(strip $(MAKECMDGOALS)),$(if $(filter 1,$(words $(MAKECMDGOALS))),$(if $(filter default build clean rebuild gen _gen test quicktest _test_build,$(MAKECMDGOALS)),1,),),1)
 MAKEFW_ALLOW_JOB_FALLBACK := $(or $(MAKEFW_AUTO_DEFAULT_PARALLEL),$(MAKEFW_HAS_USER_JOBS),$(MAKEFW_HAS_USER_JOBS_EFFECTIVE))
 
+# 並列度の指定がなく、起動し直さない make (個別のターゲットを指定した make など) の /MP の値。
+# make の並列度が 1 なので、下の規則のとおり、ceil(CPU 数 / 2) を 1 から 16 の範囲で使う。
+# 対応表の <CPU 数>:<値> にない CPU 数は 16 とする。
+_MAKEFW_SERIAL_CL_JOBS_TABLE := 1:1 2:1 3:2 4:2 5:3 6:3 7:4 8:4 9:5 10:5 11:6 12:6 13:7 14:7 15:8 16:8 \
+	17:9 18:9 19:10 20:10 21:11 22:11 23:12 24:12 25:13 26:13 27:14 28:14 29:15 30:15
+_MAKEFW_SERIAL_CPU = $(or $(MAKEFW_CPU_BUDGET),$(NUMBER_OF_PROCESSORS),6)
+_MAKEFW_SERIAL_CL_JOBS = $(or $(patsubst $(_MAKEFW_SERIAL_CPU):%,%,$(filter $(_MAKEFW_SERIAL_CPU):%,$(_MAKEFW_SERIAL_CL_JOBS_TABLE))),16)
+
 # makeflags、明示設定、自動設定の順で外側と内側の並列度を解決する。
 # runner が MAKEFLAGS を消して再帰 make を起動しても、解決済みの並列度を維持するため、
 # recipe 内で MAKEFW_CPU_BUDGET / MAKEFW_CL_MP_JOBS / MAKEFW_MSBUILD_JOBS を export する。

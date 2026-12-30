@@ -1,13 +1,18 @@
-"""階層を持つテスト群の並行実行、共通スロット上限、失敗伝播、担当の処理の消失の検出を確認する。"""
+"""階層を持つテスト群の並行実行、共通スロット上限、失敗伝播、担当の処理の消失の検出、
+末端のディレクトリへの並列度の受け渡しを確認する。"""
 import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from leaf_fixture import PLATFORMS, Workspace  # noqa: E402
 
 sys.stdout.reconfigure(encoding="utf-8")
 sys.stderr.reconfigure(encoding="utf-8")
@@ -358,6 +363,309 @@ touch leftover.finished
         self.assertEqual(returncode, 5, output)
         self.assertFalse((self.root / "leftover.finished").exists(), output)
         self.assertFalse(self.process_running(self.read_text("leftover.pid")), output)
+
+    def run_with_recorded_waits(self, clock_step, *names):
+        """runner が待った秒数の一覧を、空白区切りで返す。
+
+        runner の時計 (SECONDS) は、runner が 1 回待つたびに clock_step 秒だけ進む変数に差し替える。
+        app の実行にかかった実際の時間は、結果に影響しない。
+        """
+        log = self.root / "wait.log"
+        log.touch()
+        shim = self.root / "record_waits.sh"
+        shim.write_text(f'''unset SECONDS
+SECONDS=0
+sleep() {{
+    case "$0" in
+        */{RUNNER.name})
+            printf '%s ' "$1" >> "{log.as_posix()}"
+            SECONDS=$((SECONDS + {clock_step}))
+            command sleep 0.05
+            ;;
+        *) command sleep "$@" ;;
+    esac
+}}
+# runner の待ちの記録が、引数の拡張正規表現に合うまで待つ。
+wait_for_log() {{
+    local count
+
+    for ((count = 0; count < 400; count++)); do
+        if [[ "$(cat "{log.as_posix()}")" =~ $1 ]]; then
+            return 0
+        fi
+        command sleep 0.1
+    done
+    return 1
+}}
+''', encoding="utf-8", newline="\n")
+        returncode, output = self.run_runner("--app-deps", "1", "default", *names, BASH_ENV=shim.as_posix())
+        self.assertEqual(returncode, 0, output)
+        return log.read_text(encoding="utf-8")
+
+    def test_short_apps_are_checked_at_short_intervals(self):
+        # どの app も、runner が 1 回以上待った後に終わる。
+        names = ("one", "two", "three")
+        for name in names:
+            self.create_directory(name, 'wait_for_log "^$(cat wait.log).+"\n')
+        waits = self.run_with_recorded_waits(0, *names)
+        self.assertRegex(waits, r"^(0\.05 ){3,}$")
+
+    def test_long_app_is_checked_every_second(self):
+        # どちらの app も、待つ間隔が 1 秒に変わった後に終わる。間隔は、次の app を始めたときに短く戻る。
+        self.create_directory("one", "wait_for_log '^0.* 1 1 '\n")
+        self.create_directory("two", "wait_for_log '^0.* 1 0.* 1 1 '\n")
+        waits = self.run_with_recorded_waits(1, "one", "two")
+        # 始めた時刻から 2 秒後までの、時計の値が 3 つの間は、短い間隔で待つ。
+        self.assertRegex(waits, r"^(0\.05 ){3}(1 ){2,}(0\.05 ){3}(1 ){2,}$")
+
+
+# コンパイラ (Linux) と PowerShell (Windows) の代わりに動かす記録用のスクリプト
+# 1 回のコンパイルごとに、渡された並列度と、始めたときに動いているコンパイルの一覧を、1 つのファイルへ書く。
+# 一覧は、始めたときに作り、終わる前に消すファイルから求める。実際に同時に動いた数より多くなることはない。
+# 環境変数 RECORD_MEET=<数> では、同じディレクトリでその数のコンパイルが始まるまで待つ。
+COMPILE_RECORDER = """import json
+import os
+from pathlib import Path
+import re
+import sys
+import time
+
+args = sys.argv[1:]
+value = lambda name: args[args.index(name) + 1] if name in args else ""
+if "-c" not in args and Path(value("-File")).name != "msvc_compile.ps1":
+    # コンパイラの版の問い合わせと、出力の整形
+    print("8" if any(arg.startswith("-dump") for arg in args) else sys.stdin.read(), end="")
+    sys.exit(0)
+if "-PreparePch" in args:
+    Path(value("-PchPlanFile")).write_text("", encoding="utf-8")
+    sys.exit(0)
+
+log = Path(os.environ["RECORD_DIR"])
+directory = Path.cwd().name
+name = f"{directory}-{os.getpid()}-{time.time_ns()}"
+(log / f"{name}.active").touch()
+(log / f"{name}.started").touch()
+active = [path.name.split("-")[0] for path in log.glob("*.active")]
+limit = time.monotonic() + 60
+while len(list(log.glob(f"{directory}-*.started"))) < int(os.environ.get("RECORD_MEET", "1")):
+    if time.monotonic() > limit:
+        sys.exit("compilers did not run at the same time")
+    time.sleep(0.02)
+
+if "-c" in args:
+    flags = ""
+    output = Path(value("-o"))
+    output.touch()
+    output.with_suffix(".d").write_text(f"{output.as_posix()}: {args[args.index('-o') + 2]}\\n", encoding="utf-8")
+else:
+    flags = value("-Flags")
+    objdir = Path(value("-ObjDir"))
+    condition = Path(value("-ConditionFile")).read_text(encoding="utf-8").strip()
+    for source in value("-Sources").split():
+        stem = Path(source).stem
+        (objdir / f"{stem}.obj").touch()
+        (objdir / f"{stem}.d").write_text(f"_MAKEFW_COMPILED_CONFIG_{stem}.obj := {condition}\\n", encoding="utf-8")
+    Path(re.search(r"/Fd:(\\S+)", flags).group(1)).touch()
+jobs = re.search(r"(?:^| )-j(\\d+)", os.environ.get("MAKEFLAGS", ""))
+mp = re.search(r"/MP(\\d+)", flags)
+record = {"directory": directory, "active": active, "jobs": int(jobs.group(1)) if jobs else 1,
+          "cl_jobs": os.environ.get("MAKEFW_CL_MP_JOBS", ""), "mp": int(mp.group(1)) if mp else 1}
+(log / f"{name}.json").write_text(json.dumps(record), encoding="utf-8")
+(log / f"{name}.active").unlink()
+"""
+
+
+class LeafParallelTest(unittest.TestCase):
+    """サブディレクトリのないディレクトリへ、並列度が届くことを確認する。
+
+    実際の C/C++ テンプレートでコンパイルだけを行う。Windows では、1 つのソースを 1 つの組にする。
+    """
+
+    SOURCES = 6
+
+    def open_workspace(self, platform):
+        self.workspace = Workspace(platform)
+        self.addCleanup(self.workspace.close)
+        # レシピのシェルは空白を含むコマンドのパスを扱えないため、空白のない場所に置く。
+        tools = tempfile.TemporaryDirectory(prefix="makefw-recorder-")
+        self.addCleanup(tools.cleanup)
+        recorder = Path(tools.name) / "recorder.py"
+        recorder.write_text(COMPILE_RECORDER, encoding="utf-8")
+        command = shlex.join([Path(sys.executable).as_posix(), recorder.as_posix()])
+        environment = self.workspace.env
+        for key in ("MAKEFW_CL_MP_JOBS", "MAKEFW_CPU_BUDGET", "JOBS", "JOBS_EFFECTIVE"):
+            environment.pop(key, None)
+        if platform == "Windows":
+            environment.update(OS="Windows_NT", MAKEFW_POWERSHELL=command, MAKEFW_MSVC_SOURCES_PER_BATCH="1")
+            self.workspace.arguments = [
+                argument for argument in self.workspace.arguments if not argument.startswith("MAKEFW_POWERSHELL=")]
+        else:
+            compiler = Path(tools.name) / "compiler"
+            compiler.write_text(f'#!/bin/bash\nexec {command} "$@"\n', encoding="utf-8", newline="\n")
+            compiler.chmod(0o755)
+            environment.update(CC=compiler.as_posix(), MAKEFW_GCC_PCH="0")
+
+    def create_leaf(self, relative):
+        """ソースを持つディレクトリを作る。makefile を読むたびに、指定されたターゲットを makes.log へ書く。"""
+        self.workspace.write(f"{relative}/makefile", self.workspace.template)
+        # makefile の読み直し (MAKE_RESTARTS) は、make の起動として数えない。
+        self.workspace.write(
+            f"{relative}/makelocal.mk",
+            "NO_LINK := 1\n$(if $(MAKE_RESTARTS),,$(file >>makes.log,[$(MAKECMDGOALS)]))\n")
+        for index in range(self.SOURCES):
+            self.workspace.write(f"{relative}/{Path(relative).name}_{index}.c", f"int value_{index};\n")
+        return self.workspace.root / relative
+
+    def make(self, directory, *arguments, meet=1, **environment):
+        """make を実行し、コンパイルの記録を返す。"""
+        with tempfile.TemporaryDirectory(prefix="records-") as log:
+            result = subprocess.run(
+                ["make", *self.workspace.arguments, *arguments], cwd=directory,
+                env={**self.workspace.env, "RECORD_DIR": log, "RECORD_MEET": str(meet), **environment},
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="backslashreplace",
+                timeout=300)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.output = result.stdout
+            return [json.loads(path.read_text(encoding="utf-8")) for path in Path(log).glob("*.json")]
+
+    @staticmethod
+    def goals(directory):
+        """このディレクトリで起動した make の、指定されたターゲットの一覧。"""
+        return (directory / "makes.log").read_text(encoding="utf-8").split("\n")[:-1]
+
+    @staticmethod
+    def peak(records):
+        return max(len(record["active"]) for record in records)
+
+    def assert_settings(self, records, jobs, mp):
+        self.assertEqual(
+            {(record["jobs"], record["mp"] if self.workspace.platform == "Windows" else int(record["cl_jobs"]))
+             for record in records}, {(jobs, mp)}, self.output)
+
+    def test_make_alone_uses_same_parallelism_as_parent_directory(self):
+        # (CPU 予算, make の並列度, /MP)。CPU 予算 40 の Windows は、ceil(sqrt(80)) = 9、floor(20 / 9) = 2。
+        budgets = {"Linux": ((4, 2, 1), (40, 8, 2)), "Windows": ((4, 2, 1), (40, 9, 2))}
+        for platform in PLATFORMS:
+            self.open_workspace(platform)
+            for kind in ("libsrc", "src"):
+                for budget, jobs, mp in budgets[platform]:
+                    with self.subTest(platform=platform, kind=kind, budget=budget):
+                        meet = min(jobs, self.SOURCES)
+                        leaf = self.create_leaf(f"sample/{kind}/leaf{budget}")
+                        records = self.make(leaf, meet=meet, MAKEFW_CPU_BUDGET=str(budget))
+                        self.assertEqual(len(records), self.SOURCES, self.output)
+                        self.assert_settings(records, jobs, mp)
+                        self.assertEqual(self.peak(records), meet)
+                        self.assertEqual(self.goals(leaf), ["[]", "[_build_impl]"])
+
+                        parent = self.create_leaf(f"sample/{kind}/parent{budget}")
+                        self.workspace.write(f"sample/{kind}/parent{budget}/makechild.mk", "NO_LINK := 1\n")
+                        child = self.create_leaf(f"sample/{kind}/parent{budget}/child")
+                        records = self.make(parent, meet=meet, MAKEFW_CPU_BUDGET=str(budget))
+                        self.assertEqual(len(records), self.SOURCES * 2, self.output)
+                        self.assert_settings(records, jobs, mp)
+                        self.assertEqual(self.goals(parent), ["[]", "[_build_impl]"])
+                        # 親が付けた -j を受け取るため、起動し直さない。
+                        self.assertEqual(self.goals(child), ["[]"], self.output)
+
+    def test_explicit_jobs_are_used_without_restart(self):
+        for platform in PLATFORMS:
+            self.open_workspace(platform)
+            for kind in ("libsrc", "src"):
+                for jobs in (1, 2):
+                    with self.subTest(platform=platform, kind=kind, jobs=jobs):
+                        leaf = self.create_leaf(f"sample/{kind}/explicit{jobs}")
+                        records = self.make(leaf, f"-j{jobs}", meet=jobs, MAKEFW_CPU_BUDGET="40")
+                        self.assertEqual(len(records), self.SOURCES, self.output)
+                        self.assertEqual({record["jobs"] for record in records}, {jobs})
+                        # 計算した値を使わない。
+                        self.assertEqual({record["cl_jobs"] for record in records}, {""})
+                        self.assertEqual(self.peak(records), jobs)
+                        self.assertEqual(self.goals(leaf), ["[]"])
+
+    def test_jobs_variable_restarts_with_given_jobs(self):
+        for platform in PLATFORMS:
+            with self.subTest(platform=platform):
+                self.open_workspace(platform)
+                leaf = self.create_leaf("sample/libsrc/variable")
+                records = self.make(leaf, "JOBS=3", meet=3, MAKEFW_CPU_BUDGET="40")
+                self.assert_settings(records, 3, 6)
+                self.assertEqual(self.peak(records), 3)
+                self.assertEqual(self.goals(leaf), ["[]", "[_build_impl]"])
+
+    def test_parent_jobs_are_shared_without_restart(self):
+        for platform in PLATFORMS:
+            for jobs, goal in ((1, ""), (3, "build")):
+                with self.subTest(platform=platform, jobs=jobs):
+                    self.open_workspace(platform)
+                    leaves = [self.create_leaf(f"sample/libsrc/{name}") for name in ("one", "two")]
+                    self.workspace.write(
+                        "sample/libsrc/makefile",
+                        ".PHONY: all one two\nall: one two\none two:\n\t$(MAKE) -C $@ $(GOAL)\n")
+                    records = self.make(
+                        self.workspace.root / "sample/libsrc", f"-j{jobs}", f"GOAL={goal}", MAKEFW_CPU_BUDGET="40")
+                    self.assertEqual(len(records), self.SOURCES * 2, self.output)
+                    self.assertEqual({record["jobs"] for record in records}, {jobs})
+                    self.assertLessEqual(self.peak(records), jobs)
+                    for leaf in leaves:
+                        self.assertEqual(self.goals(leaf), [f"[{goal}]"], self.output)
+
+    def test_other_targets_are_not_restarted(self):
+        # make の並列度は 1 なので、/MP は CPU 予算の半分になる。上限は 16。
+        cases = {"Linux": (("_build_main", 72, 16), ("clean build", 72, 16)),
+                 "Windows": (("_build_main", 7, 4), ("_build_main", 30, 15), ("_build_main", 31, 16),
+                             ("clean build", 72, 16))}
+        for platform in PLATFORMS:
+            self.open_workspace(platform)
+            for index, (goals, budget, mp) in enumerate(cases[platform]):
+                with self.subTest(platform=platform, goals=goals, budget=budget):
+                    leaf = self.create_leaf(f"sample/libsrc/other{index}")
+                    records = self.make(leaf, *goals.split(), MAKEFW_CPU_BUDGET=str(budget))
+                    self.assertEqual(len(records), self.SOURCES, self.output)
+                    self.assertEqual({record["jobs"] for record in records}, {1})
+                    self.assertEqual(self.peak(records), 1)
+                    if platform == "Windows":
+                        self.assertEqual({record["mp"] for record in records}, {mp})
+                    self.assertEqual(self.goals(leaf), [f"[{goals}]"])
+
+    def test_unchanged_build_compiles_nothing(self):
+        for platform in PLATFORMS:
+            with self.subTest(platform=platform):
+                self.open_workspace(platform)
+                leaf = self.create_leaf("sample/libsrc/unchanged")
+                self.make(leaf, MAKEFW_CPU_BUDGET="4")
+                self.assertEqual(self.make(leaf, MAKEFW_CPU_BUDGET="40"), [], self.output)
+
+    def test_ordered_directories_receive_parallelism(self):
+        """framework/testfw/libsrc と同じく、runner が 1 つずつ進め、各ディレクトリの中が同時に進む形。"""
+        makefile = r"""_makefw_empty :=
+_makefw_space := $(_makefw_empty) $(_makefw_empty)
+SHELL := /bin/bash
+include $(subst $(_makefw_space),\$(_makefw_space),$(MAKEFW_HOME))/makefiles/_parallel.mk
+.PHONY: default
+default:
+	@$(call _MAKEFW_RESOLVE_PARALLEL_SHELL) \
+	MAKEFW_SUBDIR_MAKE="$(MAKE)" "$(SHELL)" "$(MAKEFW_HOME)/bin_internal/run_ordered_subdir_target.sh" \
+		--app-deps --silent-missing --echo-command 1 default one two
+"""
+        # 直接の make、-j の指定、親の make のジョブ サーバーを受け取る場合。CPU 予算 8 の半分を、make と /MP に分ける。
+        cases = (("direct", (), 4, 1), ("option", ("-j2",), 2, 2), ("jobserver", ("-j2", "-f", "parent.mk"), 2, 2))
+        for platform in PLATFORMS:
+            for name, arguments, jobs, mp in cases:
+                with self.subTest(platform=platform, name=name):
+                    self.open_workspace(platform)
+                    self.workspace.write("sample/libsrc/makefile", makefile)
+                    self.workspace.write("sample/libsrc/parent.mk", "all:\n\t$(MAKE) -f makefile default\n")
+                    leaves = [self.create_leaf(f"sample/libsrc/{leaf}") for leaf in ("one", "two")]
+                    records = self.make(
+                        self.workspace.root / "sample/libsrc", *arguments, meet=jobs, MAKEFW_CPU_BUDGET="8")
+                    self.assertEqual(len(records), self.SOURCES * 2, self.output)
+                    self.assert_settings(records, jobs, mp)
+                    self.assertEqual(self.peak(records), jobs)
+                    for record in records:
+                        self.assertEqual(set(record["active"]), {record["directory"]}, "ディレクトリが同時に進みました")
+                    for leaf in leaves:
+                        self.assertEqual(self.goals(leaf), ["[default]", "[_build_impl]"], self.output)
 
 
 if __name__ == "__main__":

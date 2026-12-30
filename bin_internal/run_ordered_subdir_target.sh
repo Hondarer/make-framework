@@ -867,6 +867,8 @@ lost_status=()
 leftover_pids=()
 leftover_started_at=()
 leftover_count=0
+# app の終わりを短い間隔で確かめる期限 (SECONDS の値)。extend_short_wait が延ばす。
+short_wait_until=0
 # 起動した順の app の添字。予算の端数を先に起動した app へ渡すときと、待ちの表示で使う。
 dispatch_sequence=()
 count="${#dirs[@]}"
@@ -1118,6 +1120,24 @@ set_node_children_suffix() {
     fi
 }
 
+# app の開始と終了を記録した箇所で呼び、短い間隔で確かめる期限を延ばす。
+extend_short_wait() {
+    short_wait_until=$((SECONDS + 2))
+}
+
+# app の終わりを次に確かめるまで待つ。引数は走っている app の数。
+# app の開始か終了から 2 秒の間は 0.05 秒、それより後は 1 秒待つ。
+# 短く終わる app が続くときの待ち時間を減らし、長く動く app を待つ間の負荷を抑えるためである。
+# SECONDS は秒未満を切り捨てた値なので、期限を超えたときに、2 秒が必ず過ぎている。
+# 走っている app がなく、残った子の処理だけを待つ間は、0.05 秒待つ。
+wait_before_next_check() {
+    if [ "$1" -gt 0 ] && [ "$SECONDS" -gt "$short_wait_until" ]; then
+        sleep 1
+    else
+        sleep 0.05
+    fi
+}
+
 run_ordered_nodes() {
     local next_print=0
     local running=0
@@ -1195,6 +1215,7 @@ run_ordered_nodes() {
                     fi
                 fi
                 running=$((running - 1))
+                extend_short_wait
                 if [ -n "$app_compile_budget" ]; then
                     budget_free=$((budget_free + node_budget[i]))
                     node_budget[$i]=0
@@ -1228,6 +1249,7 @@ run_ordered_nodes() {
                     failed="$status"
                 fi
                 running=$((running - 1))
+                extend_short_wait
                 if [ -n "$app_compile_budget" ]; then
                     budget_free=$((budget_free + node_budget[i]))
                     node_budget[$i]=0
@@ -1328,6 +1350,7 @@ run_ordered_nodes() {
                 state[$i]=running
                 dispatch_sequence+=("$i")
                 running=$((running + 1))
+                extend_short_wait
                 progress_made=1
                 last_wait_report_at=$(now_seconds)
                 node_started_at[$i]="$last_wait_report_at"
@@ -1415,11 +1438,7 @@ run_ordered_nodes() {
                 last_wait_report_at="$current_time"
             fi
 
-            if [ "$running" -gt 0 ]; then
-                sleep 1
-            else
-                sleep 0.05
-            fi
+            wait_before_next_check "$running"
         fi
     done
 
