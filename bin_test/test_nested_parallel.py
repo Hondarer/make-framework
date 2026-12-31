@@ -445,9 +445,10 @@ log = Path(os.environ["RECORD_DIR"])
 directory = Path.cwd().name
 name = f"{directory}-{os.getpid()}-{time.time_ns()}"
 (log / f"{name}.active").touch()
-(log / f"{name}.started").touch()
 active = [path.name.split("-")[0] for path in log.glob("*.active")]
 started = time.time_ns()
+# 一覧を作った後に書く。先に書くと、一覧を作る前に、待ち合わせた相手が終わることがある。
+(log / f"{name}.started").touch()
 limit = time.monotonic() + 60
 while (len(list(log.glob(f"{directory}-*.started"))) < int(os.environ.get("RECORD_MEET", "1"))
        or len({path.name.split("-")[0] for path in log.glob("*.started")})
@@ -640,7 +641,7 @@ class LeafParallelTest(unittest.TestCase):
                 self.make(leaf, MAKEFW_CPU_BUDGET="4")
                 self.assertEqual(self.make(leaf, MAKEFW_CPU_BUDGET="40"), [], self.output)
 
-    # framework/testfw/libsrc と同じく、ソースの少ないディレクトリを先に同時に進め、その後に、
+    # framework/testfw/libsrc と同じ形。ソースの少ないディレクトリを先に同時に進め、その後に、
     # ソースの多いディレクトリの中を同時に進める makefile。
     TWO_STEP_MAKEFILE = r"""_makefw_empty :=
 _makefw_space := $(_makefw_empty) $(_makefw_empty)
