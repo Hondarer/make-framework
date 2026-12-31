@@ -423,6 +423,7 @@ wait_for_log() {{
 # 1 回のコンパイルごとに、渡された並列度と、始めたときに動いているコンパイルの一覧を、1 つのファイルへ書く。
 # 一覧は、始めたときに作り、終わる前に消すファイルから求める。実際に同時に動いた数より多くなることはない。
 # 環境変数 RECORD_MEET=<数> では、同じディレクトリでその数のコンパイルが始まるまで待つ。
+# 環境変数 RECORD_MEET_DIRECTORIES=<数> では、その数のディレクトリでコンパイルが始まるまで待つ。
 COMPILE_RECORDER = """import json
 import os
 from pathlib import Path
@@ -446,8 +447,11 @@ name = f"{directory}-{os.getpid()}-{time.time_ns()}"
 (log / f"{name}.active").touch()
 (log / f"{name}.started").touch()
 active = [path.name.split("-")[0] for path in log.glob("*.active")]
+started = time.time_ns()
 limit = time.monotonic() + 60
-while len(list(log.glob(f"{directory}-*.started"))) < int(os.environ.get("RECORD_MEET", "1")):
+while (len(list(log.glob(f"{directory}-*.started"))) < int(os.environ.get("RECORD_MEET", "1"))
+       or len({path.name.split("-")[0] for path in log.glob("*.started")})
+       < int(os.environ.get("RECORD_MEET_DIRECTORIES", "1"))):
     if time.monotonic() > limit:
         sys.exit("compilers did not run at the same time")
     time.sleep(0.02)
@@ -468,7 +472,7 @@ else:
     Path(re.search(r"/Fd:(\\S+)", flags).group(1)).touch()
 jobs = re.search(r"(?:^| )-j(\\d+)", os.environ.get("MAKEFLAGS", ""))
 mp = re.search(r"/MP(\\d+)", flags)
-record = {"directory": directory, "active": active, "jobs": int(jobs.group(1)) if jobs else 1,
+record = {"directory": directory, "active": active, "started": started, "jobs": int(jobs.group(1)) if jobs else 1,
           "cl_jobs": os.environ.get("MAKEFW_CL_MP_JOBS", ""), "mp": int(mp.group(1)) if mp else 1}
 (log / f"{name}.json").write_text(json.dumps(record), encoding="utf-8")
 (log / f"{name}.active").unlink()
@@ -505,14 +509,14 @@ class LeafParallelTest(unittest.TestCase):
             compiler.chmod(0o755)
             environment.update(CC=compiler.as_posix(), MAKEFW_GCC_PCH="0")
 
-    def create_leaf(self, relative):
+    def create_leaf(self, relative, sources=SOURCES):
         """ソースを持つディレクトリを作る。makefile を読むたびに、指定されたターゲットを makes.log へ書く。"""
         self.workspace.write(f"{relative}/makefile", self.workspace.template)
         # makefile の読み直し (MAKE_RESTARTS) は、make の起動として数えない。
         self.workspace.write(
             f"{relative}/makelocal.mk",
             "NO_LINK := 1\n$(if $(MAKE_RESTARTS),,$(file >>makes.log,[$(MAKECMDGOALS)]))\n")
-        for index in range(self.SOURCES):
+        for index in range(sources):
             self.workspace.write(f"{relative}/{Path(relative).name}_{index}.c", f"int value_{index};\n")
         return self.workspace.root / relative
 
@@ -636,36 +640,71 @@ class LeafParallelTest(unittest.TestCase):
                 self.make(leaf, MAKEFW_CPU_BUDGET="4")
                 self.assertEqual(self.make(leaf, MAKEFW_CPU_BUDGET="40"), [], self.output)
 
-    def test_ordered_directories_receive_parallelism(self):
-        """framework/testfw/libsrc と同じく、runner が 1 つずつ進め、各ディレクトリの中が同時に進む形。"""
-        makefile = r"""_makefw_empty :=
+    # framework/testfw/libsrc と同じく、ソースの少ないディレクトリを先に同時に進め、その後に、
+    # ソースの多いディレクトリの中を同時に進める makefile。
+    TWO_STEP_MAKEFILE = r"""_makefw_empty :=
 _makefw_space := $(_makefw_empty) $(_makefw_empty)
 SHELL := /bin/bash
 include $(subst $(_makefw_space),\$(_makefw_space),$(MAKEFW_HOME))/makefiles/_parallel.mk
+RUN = MAKEFW_SUBDIR_MAKE="$(MAKE)" "$(SHELL)" "$(MAKEFW_HOME)/bin_internal/run_ordered_subdir_target.sh" \
+	--app-deps --silent-missing --echo-command
 .PHONY: default
 default:
 	@$(call _MAKEFW_RESOLVE_PARALLEL_SHELL) \
-	MAKEFW_SUBDIR_MAKE="$(MAKE)" "$(SHELL)" "$(MAKEFW_HOME)/bin_internal/run_ordered_subdir_target.sh" \
-		--app-deps --silent-missing --echo-command 1 default one two
+	JOBS_EFFECTIVE=1 RECORD_MEET=1 $(RUN) "$${jobs:-1}" default small1 small2 small3 small4 && \
+	RECORD_MEET_DIRECTORIES=1 $(RUN) 1 default large
 """
+
+    def test_small_directories_then_sources_of_large_directory(self):
+        small = [f"small{index}" for index in range(1, 5)]
         # 直接の make、-j の指定、親の make のジョブ サーバーを受け取る場合。CPU 予算 8 の半分を、make と /MP に分ける。
         cases = (("direct", (), 4, 1), ("option", ("-j2",), 2, 2), ("jobserver", ("-j2", "-f", "parent.mk"), 2, 2))
         for platform in PLATFORMS:
             for name, arguments, jobs, mp in cases:
                 with self.subTest(platform=platform, name=name):
                     self.open_workspace(platform)
-                    self.workspace.write("sample/libsrc/makefile", makefile)
+                    self.workspace.write("sample/libsrc/makefile", self.TWO_STEP_MAKEFILE)
                     self.workspace.write("sample/libsrc/parent.mk", "all:\n\t$(MAKE) -f makefile default\n")
-                    leaves = [self.create_leaf(f"sample/libsrc/{leaf}") for leaf in ("one", "two")]
+                    leaves = [self.create_leaf(f"sample/libsrc/{leaf}", 2) for leaf in small]
+                    leaves.append(self.create_leaf("sample/libsrc/large"))
                     records = self.make(
-                        self.workspace.root / "sample/libsrc", *arguments, meet=jobs, MAKEFW_CPU_BUDGET="8")
-                    self.assertEqual(len(records), self.SOURCES * 2, self.output)
-                    self.assert_settings(records, jobs, mp)
-                    self.assertEqual(self.peak(records), jobs)
-                    for record in records:
-                        self.assertEqual(set(record["active"]), {record["directory"]}, "ディレクトリが同時に進みました")
+                        self.workspace.root / "sample/libsrc", *arguments, meet=jobs, MAKEFW_CPU_BUDGET="8",
+                        RECORD_MEET_DIRECTORIES=str(jobs))
+
+                    first = [record for record in records if record["directory"] in small]
+                    self.assertEqual(len(first), 2 * 4, self.output)
+                    self.assert_settings(first, 1, mp)
+                    self.assertEqual(self.peak(first), jobs)
+                    for record in first:
+                        self.assertEqual(
+                            len(set(record["active"])), len(record["active"]), "1 つのディレクトリの中が同時に進みました")
+
+                    second = [record for record in records if record["directory"] == "large"]
+                    self.assertEqual(len(second), self.SOURCES, self.output)
+                    self.assert_settings(second, jobs, mp)
+                    self.assertEqual(self.peak(second), jobs)
+                    for record in second:
+                        self.assertEqual(set(record["active"]), {"large"}, "2 つの段階が同時に進みました")
+                    self.assertLess(
+                        max(record["started"] for record in first), min(record["started"] for record in second))
                     for leaf in leaves:
                         self.assertEqual(self.goals(leaf), ["[default]", "[_build_impl]"], self.output)
+
+    def test_failure_of_small_directory_stops_before_large_directory(self):
+        for platform in PLATFORMS:
+            with self.subTest(platform=platform):
+                self.open_workspace(platform)
+                self.workspace.write("sample/libsrc/makefile", self.TWO_STEP_MAKEFILE)
+                for index in range(1, 5):
+                    self.workspace.write(f"sample/libsrc/small{index}/makefile", f"default:\n\t@exit {index // 4}\n")
+                self.workspace.write("sample/libsrc/large/makefile", "default:\n\t@echo large-started\n")
+                result = subprocess.run(
+                    ["make", *self.workspace.arguments], cwd=self.workspace.root / "sample/libsrc",
+                    env={**self.workspace.env, "MAKEFW_CPU_BUDGET": "8"},
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="backslashreplace",
+                    timeout=300)
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertNotIn("large-started", result.stdout)
 
 
 if __name__ == "__main__":
