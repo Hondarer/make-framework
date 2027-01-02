@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -15,6 +16,9 @@ import unittest
 # WSL の bash.exe を選ぶことがある。PATH 上の bash (Git Bash など) を明示して使う。
 # see: https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw
 BASH = shutil.which("bash") or "bash"
+
+sys.stdout.reconfigure(encoding="utf-8")
+sys.stderr.reconfigure(encoding="utf-8")
 
 MAKEFW = Path(__file__).resolve().parents[1]
 
@@ -119,7 +123,7 @@ class BuildSignatureTest(unittest.TestCase):
     def test_any_file_listed_by_git_changes_signature(self):
         self.write("app/tested/appdeps.mk", "APP_DEPS := untested\n")
         names = ("prod/libsrc/lexer.l", "prod/libsrc/parser.y", "prod/libsrc/exports.map", "prod/src/tool/app.ico",
-                 "prod/README.md", "prod/Makefile.txt", "prod/bin/run", "test/src/data/expected.bin",
+                 "prod/Makefile.txt", "prod/bin/run", "test/src/data/expected.bin",
                  "prod/libsrc/名前 with space.dat")
         for app in ("tested", "untested"):
             for name in names:
@@ -144,6 +148,59 @@ class BuildSignatureTest(unittest.TestCase):
         self.write("app/tested/README.md", "readme\n")
         self.write("app/tested/prod/libsrc/obj/tested.o", "object\n")
         self.assertEqual(before, self.signature("tested", "test")[0])
+
+    def test_markdown_changes_only_build_signature(self):
+        """.md の変化は、make の判定 (build) を変え、make test の判定 (test) を変えない。"""
+        self.write("app/tested/appdeps.mk", "APP_DEPS := untested\n")
+        for path in ("app/tested/prod/README.md", "app/tested/test/src/data/notes.md", "app/untested/prod/docs/USAGE.MD"):
+            for content in ("one\n", "two\n"):
+                with self.subTest(path=path, content=content):
+                    build_before, _ = self.signature("tested", "build")
+                    test_before, _ = self.signature("tested", "test")
+                    self.write(path, content)
+                    build_after, build_entries = self.signature("tested", "build")
+                    test_after, test_entries = self.signature("tested", "test")
+                    self.assertNotEqual(build_before, build_after)
+                    self.assertIn(path, build_entries)
+                    self.assertEqual(test_before, test_after)
+                    self.assertNotIn(path, test_entries)
+
+    def test_products_change_only_test_signature(self):
+        """依存先の依存先までのプログラムと共有ライブラリの変化は、test の判定だけを変える。"""
+        # 実際の app と同じく、成果物のディレクトリは Git が無視する。
+        self.write(".gitignore", "/gitconfig\nobj/\nlib/\ncbin/\n")
+        self.write("app/tested/appdeps.mk", "APP_DEPS := untested\n")
+        self.write("app/untested/appdeps.mk", "APP_DEPS := base\n")
+        self.write("app/base/makefile", "")
+        listed = ("app/tested/prod/cbin/tested-test", "app/tested/prod/cbin/tested.exe",
+                  "app/untested/prod/lib/libuntested.so", "app/base/prod/lib/base.dll")
+        excluded = (
+            "app/untested/prod/lib/libuntested.a", "app/untested/prod/lib/untested.lib",
+            "app/untested/prod/lib/untested.exp", "app/tested/prod/cbin/tested.pdb", "app/tested/prod/cbin/tested.ilk",
+            "app/tested/prod/cbin/tested.exe.warn", "app/base/prod/lib/base.ident.txt", "app/base/prod/lib/BASE.PDB",
+        )
+        build, _ = self.signature("tested", "build")
+        test, _ = self.signature("tested", "test")
+        for path in (*listed, *excluded):
+            self.write(path, "first\n")
+        self.assertEqual(build, self.signature("tested", "build")[0])
+        after, entries = self.signature("tested", "test")
+        self.assertNotEqual(test, after)
+        for path in listed:
+            self.assertIn(path, entries)
+        for path in excluded:
+            self.assertNotIn(path, entries)
+        # 作り直して内容だけが変わった場合
+        for path in listed:
+            with self.subTest(path=path):
+                test = after
+                self.write(path, "rebuilt\n")
+                self.assertEqual(build, self.signature("tested", "build")[0])
+                after, _ = self.signature("tested", "test")
+                self.assertNotEqual(test, after)
+        for path in excluded:
+            self.write(path, "rebuilt\n")
+        self.assertEqual(after, self.signature("tested", "test")[0])
 
     def test_ignored_build_input_changes_signature(self):
         """Git が無視するファイルも、ビルドの入力の種類なら調べる。"""

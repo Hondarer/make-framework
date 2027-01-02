@@ -118,6 +118,43 @@ endif
 
 endif  # MAKEFW_BUILD
 
+# テストの実行の入力の一覧 (データ、公開ヘッダー、製品のプログラムと共有ライブラリ、testfw の共有ライブラリ) を、
+# make test 1 回につき 1 回だけ作る。
+# 作るのは、環境変数 MAKEFW_TEST_INPUTS_FILE を受け取っていない _test_run (この階層から下で最初の _test_run) である。
+# 一覧は resolve_app_deps.sh --test-inputs で一時ファイルに作り、そのパスを MAKEFW_TEST_INPUTS_FILE で下へ渡す。
+# 下のディレクトリの _test_run は作り直さず、テストのディレクトリの exec_test_c_cpp.sh が比較に使う。
+# テストを始める前に 1 回だけ調べるため、並行して動くテストが作る一時的なファイルの影響を受けない。
+# 作れなかった場合は、警告を表示し、ファイルの代わりに unavailable を渡す。下のディレクトリは
+# 作り直さずに「調べられなかった」と扱い、省略せずに実行する。
+# 一時ファイルは、作ったシェルが終わるときに消す。失敗と中断 (INT、TERM、HUP) の場合も消すため、
+# EXIT の trap で消し、シグナルは終了コードを付けて exit に置き換える。
+# 一覧を作れるのは app/<name> と framework/testfw の中だけである。それ以外のディレクトリでは何もしない
+# (失敗や警告を出さず、プロセスも起動しない)。
+# List the test run inputs once per make test and pass them down via MAKEFW_TEST_INPUTS_FILE.
+_MAKEFW_CURDIR_FROM_WS := $(patsubst $(call _makefw_encode_path,$(WORKSPACE_DIR))/%,%,$(call _makefw_encode_path,$(CURDIR)))
+ifneq ($(_MYAPP_IS_VALID)$(filter framework/testfw framework/testfw/%,$(_MAKEFW_CURDIR_FROM_WS)),)
+define _MAKEFW_PREPARE_TEST_INPUTS
+	if [ -z "$${MAKEFW_TEST_INPUTS_FILE:-}" ]; then \
+		MAKEFW_TEST_INPUTS_FILE=unavailable; \
+		if makefw_test_inputs=$$(mktemp); then \
+			trap 'rm -f "$$makefw_test_inputs"' EXIT; \
+			trap 'exit 130' INT; \
+			trap 'exit 143' TERM; \
+			trap 'exit 129' HUP; \
+			if bash "$(MAKEFW_HOME)/bin_internal/resolve_app_deps.sh" --test-inputs "$(CURDIR)" > "$$makefw_test_inputs"; then \
+				MAKEFW_TEST_INPUTS_FILE=$$makefw_test_inputs; \
+			fi; \
+		fi; \
+		if [ "$$MAKEFW_TEST_INPUTS_FILE" = "unavailable" ]; then \
+			echo "Warning: failed to list the files used by tests. Running test without skip."; \
+		fi; \
+		export MAKEFW_TEST_INPUTS_FILE; \
+	fi;
+endef
+else
+_MAKEFW_PREPARE_TEST_INPUTS :=
+endif
+
 # サブディレクトリの再帰的 make 処理
 # Recursive make for subdirectories
 ifneq ($(SUBDIRS),)
@@ -186,6 +223,7 @@ _test_run:
 	if [ -z "$$test_run_jobs" ]; then test_run_jobs="$$jobs"; fi; \
 	if [ -z "$$test_run_jobs" ]; then test_run_jobs=1; fi; \
 	case "$$test_run_jobs" in *[!0-9]*|0) echo "ERROR: MAKEFW_TEST_RUN_JOBS must be a positive integer: $$test_run_jobs" >&2; exit 2 ;; esac; \
+	$(_MAKEFW_PREPARE_TEST_INPUTS) \
 	MAKEFW_SUBDIR_MAKE="$(MAKE)" "$(SHELL)" "$(MAKEFW_HOME)/bin_internal/run_ordered_subdir_target.sh" "$$test_run_jobs" _test_run $(SUBDIRS)
     endif
 endif

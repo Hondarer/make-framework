@@ -24,6 +24,7 @@ Usage:
   resolve_app_deps.sh --paths <app-dir> <include|include_internal|lib|test_include|test_include_override|test_lib>
   resolve_app_deps.sh --paths-all <app-dir> [test]
   resolve_app_deps.sh --signature <app-dir> [build|test]
+  resolve_app_deps.sh --test-inputs <dir-in-app-or-testfw>
   resolve_app_deps.sh --assured <app-dir|framework-dir>
   resolve_app_deps.sh --assured-selftest
   resolve_app_deps.sh --app-order
@@ -539,6 +540,7 @@ emit_signature() {
     local tmp_git_list
     local tmp_git_check
     local tmp_git_paths
+    local git_exclude=""
     local digest
     local msvc_crt="${MSVC_CRT_SUBDIR:-}"
     local config="${CONFIG:-}"
@@ -549,6 +551,7 @@ emit_signature() {
     local ldflags="${LDFLAGS:-}"
     local defines="${DEFINES:-}"
     local libs="${LIBS:-}"
+    local -a product_dirs=()
 
     case "$mode" in
         build|test)
@@ -558,6 +561,11 @@ emit_signature() {
             return 2
             ;;
     esac
+
+    # test の署名では、Git の一覧から .md を除く。文書だけの変更で、テストを実行し直さないため。
+    if [[ "$mode" == "test" ]]; then
+        git_exclude=md
+    fi
 
     root_app=$(resolve_root_app "$app_dir")
     # makefile が --assured の結果を渡したときは再判定しない。
@@ -575,22 +583,25 @@ emit_signature() {
     else
         assured=$(query_assured_active "$app_dir")
     fi
-    # Windows ではプロセスの起動が遅いため、mktemp は 1 回だけ使い、ほかの一時ファイルは接尾辞で分ける。
-    tmp_entries=$(mktemp)
-    tmp_paths="$tmp_entries.paths"
-    tmp_git_list="$tmp_entries.git_list"
-    tmp_git_check="$tmp_entries.git_check"
-    tmp_git_paths="$tmp_entries.git_paths"
-    : > "$tmp_paths"
-    : > "$tmp_git_list"
+    create_signature_temporary_files || return 1
 
+    # test の署名には、app と依存先の app の prod/cbin/ と prod/lib/ にあるプログラムと共有ライブラリを加える。
+    # テストは、ソースではなく作り直した成果物を読む。依存先を作り直す前に、古い成果物でテストが
+    # 成功した場合も、作り直した後の make test がテストを省略しないため。
     while IFS= read -r app; do
         if ! collect_signature_files "$app" "$mode" "$root_app" "$assured"; then
             remove_signature_temporary_files
             return 1
         fi
+        if [[ "$mode" == "test" ]]; then
+            product_dirs+=("$APP_ROOT_DIR/$app/prod/cbin" "$APP_ROOT_DIR/$app/prod/lib")
+        fi
     done < <(collect_app_closure "$root_app")
-    if ! select_git_signature_files; then
+    if ! select_git_signature_files "$git_exclude"; then
+        remove_signature_temporary_files
+        return 1
+    fi
+    if ! append_found_files product "${product_dirs[@]}"; then
         remove_signature_temporary_files
         return 1
     fi
@@ -659,18 +670,34 @@ emit_signature() {
     remove_signature_temporary_files
 }
 
-# emit_signature が作った一時ファイルを消す。名前は、すべて $tmp_entries に接尾辞を付けたもの。
+# emit_signature と emit_test_inputs が使う一時ファイルを作り、名前を呼び出し側の変数
+# (tmp_entries、tmp_paths、tmp_git_list、tmp_git_check、tmp_git_paths) へ入れる。
+# Windows ではプロセスの起動が遅いため、mktemp は 1 回だけ使い、ほかの一時ファイルは接尾辞で分ける。
+create_signature_temporary_files() {
+    tmp_entries=$(mktemp) || return 1
+    tmp_paths="$tmp_entries.paths"
+    tmp_git_list="$tmp_entries.git_list"
+    tmp_git_check="$tmp_entries.git_check"
+    tmp_git_paths="$tmp_entries.git_paths"
+    : > "$tmp_paths"
+    : > "$tmp_git_list"
+}
+
+# create_signature_temporary_files が作った一時ファイルを消す。名前は、すべて $tmp_entries に接尾辞を付けたもの。
 remove_signature_temporary_files() {
     rm -f "$tmp_entries" "$tmp_entries".*
 }
 
-# 収集した全ファイルのハッシュを求め、"<rel>\t<hash>" の行を $tmp_entries へ書く。
+# 収集した全ファイルのハッシュを求め、$tmp_entries へ書く。行の形は引数で選ぶ。
+#   signature (既定) : "<rel>\t<hash>" の行。emit_signature が使う。
+#   list             : "<hash>  <rel>" の行。emit_test_inputs が使う。
 # Windows ではファイルを読む時間が大きいため、一覧を 4 つに分けて sha256sum を同時に実行する。
 # 行が混ざらないよう、出力は組ごとに別のファイルへ書く。行の順は、呼び出し側が並べ替える。
-# Git の一覧にあるファイルの行には、末尾に印 (git) を加える。内容が同じでも、Git が無視する
+# signature の形では、Git の一覧にあるファイルの行の末尾に印 (git) を加える。内容が同じでも、Git が無視する
 # ファイルかどうかが変わると、行が変わる。makefw が作る .gitignore だけが消えた作業ツリーで、
 # 引き込んだソースが無視されなくなったことを検出し、下のディレクトリの make で作り直すため。
 hash_signature_files() {
+    local format="${1:-signature}"
     local part
     local pid
     local failed=0
@@ -696,7 +723,8 @@ hash_signature_files() {
     fi
 
     # sha256sum の出力 "<64桁hash>  <abspath>" を変換する。
-    GIT_PATHS="$tmp_git_paths" awk -v ws="$WORKSPACE_DIR/" '
+    # Windows の sha256sum は、パスの前の空白の 1 つを「*」にすることがあるため、パスは決まった桁から取り出す。
+    GIT_PATHS="$tmp_git_paths" awk -v ws="$WORKSPACE_DIR/" -v format="$format" '
         BEGIN {
             list = ENVIRON["GIT_PATHS"]
             RS = "\0"
@@ -711,7 +739,11 @@ hash_signature_files() {
             if (substr(path, 1, length(ws)) == ws) {
                 path = substr(path, length(ws) + 1)
             }
-            print path "\t" hash mark
+            if (format == "list") {
+                print hash "  " path
+            } else {
+                print path "\t" hash mark
+            }
         }' "$tmp_entries".hash.[0-3] > "$tmp_entries"
 }
 
@@ -909,27 +941,75 @@ collect_tree_signature_files() {
     ' >> "$tmp_paths"
 }
 
+# 引数のディレクトリ (ないものは飛ばす) の下から、規則に合うファイルを探し、
+# 絶対パスを NUL 区切りで $tmp_paths へ追記する。
+# リンクは、リンク先が通常のファイルのものだけを加える。ディレクトリへのリンクの中へは進まない。
+# 大文字と小文字は区別しない。規則は次のとおり。
+#   header  : .md を除くすべてのファイル。公開ヘッダー (prod/include/) に使う。
+#   product : prod/cbin/ と prod/lib/ のプログラムと共有ライブラリ。次を除く。
+#             - .a、.lib、.exp : 変化は、リンクしたテストの実行ファイルの内容に現れる。
+#             - .pdb、.ilk、.warn と、名前に .ident を含むファイル : テストの結果に影響しない。
+#   shared  : .so と .dll。testfw の lib/ に使う。
+# 引数: $1=規則、以降=調べるディレクトリ
+append_found_files() {
+    local rule="$1"
+    shift
+    local dir
+    local -a dirs=()
+    local -a tests=()
+
+    case "$rule" in
+        header)
+            tests=('!' -iname '*.md')
+            ;;
+        product)
+            tests=('!' -iname '*.a' '!' -iname '*.lib' '!' -iname '*.exp'
+                   '!' -iname '*.pdb' '!' -iname '*.ilk' '!' -iname '*.warn' '!' -iname '*.ident*')
+            ;;
+        shared)
+            tests=(\( -iname '*.so' -o -iname '*.dll' \))
+            ;;
+        *)
+            echo "ERROR: unknown file rule: $rule" >&2
+            return 1
+            ;;
+    esac
+
+    for dir in "$@"; do
+        if [[ -d "$dir" ]]; then
+            dirs+=("$dir")
+        fi
+    done
+    if (( ${#dirs[@]} == 0 )); then
+        return 0
+    fi
+
+    # -xtype f は、リンクをリンク先の種類で判定する。find は 1 回だけ起動する。
+    find "${dirs[@]}" -xtype f "${tests[@]}" -print0 >> "$tmp_paths"
+}
+
 # app の Git の一覧にあるファイル (Git が無視しないファイル。未追跡も含む) を署名へ加える。
 # 拡張子やディレクトリでは絞り込まない。.l、exports.map、アイコンのように、ビルドの入力の種類を
 # すべて並べることはできないためである。
-# app のディレクトリで実行する。親のリポジトリから調べると、サブモジュールの中のファイルが出ない。
+# emit_test_inputs は、同じ方法で app と testfw のテストのデータを集める。
+# 対象のディレクトリで実行する。親のリポジトリから調べると、サブモジュールの中のファイルが出ない。
 # 登録済みで作業ツリーにないファイル、リンク先のないリンク、サブモジュールのディレクトリは除く。
 # シンボリック リンクは、リンク先の内容を比べる。
 # Git が使えない場合は失敗を返し、app 直下の make は前回と比べずに下のディレクトリへ進む。
 # 別の Git の作業ツリーの、無視される場所に展開された app では、Git は成功して空の一覧を返す。
-# app の makefile が一覧にあることを確かめて、この場合も失敗にする。
-# 引数: $1=app の名前、$2=app のディレクトリ、以降=調べる範囲
+# 対象の makefile が一覧にあることを確かめて、この場合も失敗にする。
+# 引数: $1=警告に使うワークスペースからの相対パス (app/<name> など)、$2=対象のディレクトリ、以降=調べる範囲
 # see: https://git-scm.com/docs/git-ls-files
 collect_git_signature_files() {
-    local app="$1"
+    local label="$1"
     local app_path="$2"
     shift 2
 
-    # app の見出しに続けて、Git の一覧を書く。選別は select_git_signature_files がまとめて行う。
-    printf '@ %s\t%s\0' "$app" "$app_path" >> "$tmp_git_list"
+    # 対象の見出しに続けて、Git の一覧を書く。選別は select_git_signature_files がまとめて行う。
+    printf '@ %s\t%s\0' "$label" "$app_path" >> "$tmp_git_list"
     if ! git -C "$app_path" ls-files -z -t -s --cached --others --deleted --exclude-standard -- "$@" \
             >> "$tmp_git_list" 2>/dev/null; then
-        echo "Warning: Git cannot list the files of app/${app}." >&2
+        echo "Warning: Git cannot list the files of ${label}." >&2
         return 1
     fi
 }
@@ -940,11 +1020,30 @@ collect_git_signature_files() {
 #   - 印が R の行は、登録済みで作業ツリーにないファイルを示す。
 #   - モードは、120000 がシンボリック リンク、160000 がサブモジュールを示す。
 # リンク先の有無は Git では分からないため、リンクと未追跡のファイルだけを、後で 1 個ずつ調べる。
+# 引数 $1 で、名前により除くファイルを選ぶ。大文字と小文字は区別しない。
+#   (なし) : 除かない。build の署名に使う。
+#   md     : .md を除く。test の署名に使う。
+#   data   : テストのデータとして調べないファイルを除く。emit_test_inputs が使う。
+#            - ソース、リソース、リンクの設定、ビルドの設定 (.c、.h、.l、.rc、.def、.mk、makefile、
+#              *.filter.sh、*.inject.* など) : 変化は、作り直したプログラム、共有ライブラリ、
+#              テストの実行ファイルの内容に現れる。
+#            - .md、.gitignore、.gitkeep、Doxyfile で始まる名前 : テストの結果に影響しない。
 select_git_signature_files() {
+    local exclude="${1:-}"
     local path
 
     : > "$tmp_git_check"
-    GIT_CHECK="$tmp_git_check" awk '
+    GIT_CHECK="$tmp_git_check" awk -v exclude="$exclude" '
+        function excluded(path,    name) {
+            if (exclude == "") return 0
+            name = tolower(path)
+            sub(/.*\//, "", name)
+            if (name ~ /\.md$/) return 1
+            if (exclude != "data") return 0
+            if (name ~ /\.(c|cc|cpp|cxx|h|hh|hpp|hxx|cs|l|y|rc|mc|def|map|ico|csproj|sln|props|targets|mk)$/) return 1
+            if (name ~ /\.filter\.sh$/ || name ~ /\.inject\./) return 1
+            return name == "makefile" || name == ".gitignore" || name == ".gitkeep" || name ~ /^doxyfile/
+        }
         BEGIN { RS = "\0"; ORS = "\0"; check = ENVIRON["GIT_CHECK"] }
         /^@ / {
             tab = index($0, "\t")
@@ -963,6 +1062,7 @@ select_git_signature_files() {
                 path = substr($0, index($0, "\t") + 1)
             }
             if (path == "makefile") found[app] = 1
+            if (excluded(path)) next
             path = prefix path
             if (tag == "R") { removed[path] = 1; next }
             if (mode == "160000") next
@@ -972,7 +1072,7 @@ select_git_signature_files() {
         END {
             for (i = 1; i <= app_count; i++) {
                 if (!(apps[i] in found)) {
-                    printf "Warning: Git cannot list the files of app/%s.\n", apps[i] > "/dev/stderr"
+                    printf "Warning: Git cannot list the files of %s.\n", apps[i] > "/dev/stderr"
                     exit 1
                 }
             }
@@ -992,9 +1092,10 @@ select_git_signature_files() {
 }
 
 # 署名には、次の 2 種類のファイルを加える。
-#   1. Git が無視しない、すべてのファイル (collect_git_signature_files)。
+#   1. Git が無視しない、すべてのファイル (collect_git_signature_files)。test の署名では .md を除く。
 #   2. ビルドの入力の種類のファイル。Git が無視するものも含める (collect_tree_signature_files など)。
 #      取り込んだ外来 OSS のヘッダーのように、Git が無視する生成物もビルドの入力になるためである。
+# test の署名には、emit_signature が、prod/cbin/ と prod/lib/ のプログラムと共有ライブラリも加える。
 collect_signature_files() {
     local app="$1"
     local mode="$2"
@@ -1009,7 +1110,7 @@ collect_signature_files() {
     else
         git_scope+=(test)
     fi
-    collect_git_signature_files "$app" "$app_path" "${git_scope[@]}" || return 1
+    collect_git_signature_files "app/$app" "$app_path" "${git_scope[@]}" || return 1
 
     add_signature_file "$app_path/makefile"
     add_signature_file "$app_path/makepart.mk"
@@ -1125,6 +1226,80 @@ collect_testfw_signature_files() {
             add_signature_file_direct "$script"
         done < <(bash "$testfw_dir/bin_internal/list_signature_scripts.sh")
     fi
+}
+
+# テストの実行の入力の一覧を、1 行に 1 ファイルの "<SHA-256>  <ワークスペースからの相対パス>" で、
+# パスの順 (LC_ALL=C) に標準出力へ書く。テストのディレクトリの make test が、前回の成功時と比べる。
+# 引数のディレクトリは、app/<name> か framework/testfw の中の、どの階層でもよい。
+#   app のテスト    : app と依存先の app (依存先の依存先も含む) の次のファイル。
+#                     - prod/ と test/ の、Git が無視しないファイル (テストのデータ)
+#                     - prod/include/ の、.md を除くすべてのファイル。生成したヘッダーも含む
+#                     - prod/cbin/ と prod/lib/ のプログラムと共有ライブラリ
+#                     - framework/testfw/lib/ の .so と .dll
+#   testfw のテスト : framework/testfw/test/ の、Git が無視しないファイルと、framework/testfw/lib/ の .so と .dll
+# テストのデータから除くファイルは select_git_signature_files の data、成果物から除くファイルは
+# append_found_files の product に定める。
+# 途中の処理が 1 つでも失敗したら、終了コード 1 を返す。呼び出し側は、このときの出力を使わない。
+emit_test_inputs() {
+    local target_dir="$1"
+    local testfw_dir="$WORKSPACE_DIR/framework/testfw"
+    local full_path
+    local root_app=""
+    local tmp_entries
+    local tmp_paths
+    local tmp_git_list
+    local tmp_git_check
+    local tmp_git_paths
+    local status=0
+
+    if ! full_path=$(cd -- "$target_dir" && pwd -P); then
+        return 1
+    fi
+    if [[ "$full_path" != "$testfw_dir" && "$full_path" != "$testfw_dir"/* ]]; then
+        if ! root_app=$(resolve_root_app "$full_path" 2>/dev/null); then
+            echo "ERROR: directory is outside app/<name> and framework/testfw: $target_dir" >&2
+            return 1
+        fi
+    fi
+
+    create_signature_temporary_files || return 1
+    collect_test_inputs "$root_app" || status=1
+    remove_signature_temporary_files
+    return "$status"
+}
+
+# emit_test_inputs の一覧を作り、標準出力へ書く。$1 は app の名前で、空のときは testfw のテストとする。
+# 呼び出し側が失敗を受け取って一時ファイルを消すため、失敗はすべて戻り値で返す。
+collect_test_inputs() {
+    local root_app="$1"
+    local testfw_dir="$WORKSPACE_DIR/framework/testfw"
+    local closure
+    local app
+    local -a apps=()
+    local -a header_dirs=()
+    local -a product_dirs=()
+
+    if [[ -n "$root_app" ]]; then
+        closure=$(collect_app_closure "$root_app") || return 1
+        mapfile -t apps <<< "$closure"
+        # makefile は、Git が対象の一覧を返したことを select_git_signature_files が確かめるために含める。
+        # テストのデータからは、data の規則で除く。
+        for app in "${apps[@]}"; do
+            collect_git_signature_files "app/$app" "$APP_ROOT_DIR/$app" makefile prod test || return 1
+            header_dirs+=("$APP_ROOT_DIR/$app/prod/include")
+            product_dirs+=("$APP_ROOT_DIR/$app/prod/cbin" "$APP_ROOT_DIR/$app/prod/lib")
+        done
+    else
+        collect_git_signature_files "framework/testfw" "$testfw_dir" makefile test || return 1
+    fi
+    select_git_signature_files data || return 1
+    append_found_files header "${header_dirs[@]}" || return 1
+    append_found_files product "${product_dirs[@]}" || return 1
+    append_found_files shared "$testfw_dir/lib" || return 1
+
+    hash_signature_files list || return 1
+    # 行は "<64 桁のハッシュ>  <パス>" のため、空白で区切った 3 番目の欄から行末までがパスになる。
+    LC_ALL=C sort -t ' ' -k 3 "$tmp_entries"
 }
 
 visit_app_for_order() {
@@ -1489,6 +1664,13 @@ main() {
                 return 2
             fi
             emit_signature "$app_dir" "${kind:-build}"
+            ;;
+        --test-inputs)
+            if [[ $# -ne 2 || -z "$app_dir" ]]; then
+                usage
+                return 2
+            fi
+            emit_test_inputs "$app_dir"
             ;;
         --assured)
             if [[ -z "$app_dir" ]]; then
